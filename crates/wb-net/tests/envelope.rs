@@ -2,10 +2,11 @@
 
 use proptest::prelude::*;
 use wb_net::config::{MAGIC, MAX_DATAGRAM, VERSION};
-use wb_net::{Body, EncodeError, Reject};
+use wb_net::{Body, EncodeError, Inbox, Reject};
 
-use crate::support::config::{MAX_RANDOM, OVERHEAD};
+use crate::support::config::{MAX_RANDOM, OURS, OVERHEAD};
 use crate::support::envelope::{TestPacket, TestPacketExt, packet};
+use crate::support::inbox::counts;
 
 proptest! {
     #[test]
@@ -24,6 +25,37 @@ proptest! {
         let _ = TestPacket::decode(&bytes);
         let headed = [&MAGIC[..], &[VERSION], &bytes].concat();
         let _ = TestPacket::decode(&headed);
+    }
+
+    /// Arbitrary datagrams are accepted only when they decode for this board; every rejection
+    /// increments exactly the counter for its reported reason.
+    #[test]
+    fn arbitrary_bytes_through_inbox_are_accepted_only_when_valid_and_counted_by_reason(
+        bytes in prop::collection::vec(any::<u8>(), 0..=MAX_RANDOM),
+    ) {
+        let mut inbox = Inbox::new(OURS);
+        let headed = [&MAGIC[..], &[VERSION], &bytes].concat();
+
+        for datagram in [&bytes[..], headed.as_slice()] {
+            let decoded = TestPacket::decode(datagram);
+            let should_accept = matches!(
+                decoded,
+                Ok(packet) if match packet.body {
+                    Body::Discovery(_) => true,
+                    Body::Board { board, .. } => board == OURS,
+                }
+            );
+            let before = counts(&inbox);
+
+            let result: Result<Body<Vec<u8>, Vec<u8>>, Reject> = inbox.accept(datagram);
+            prop_assert_eq!(result.is_ok(), should_accept);
+
+            let mut expected = before;
+            if let Err(reject) = result {
+                expected[reject.reason() as usize] += 1;
+            }
+            prop_assert_eq!(counts(&inbox), expected);
+        }
     }
 }
 
