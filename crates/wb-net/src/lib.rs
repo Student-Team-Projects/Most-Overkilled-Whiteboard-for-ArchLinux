@@ -10,3 +10,6 @@ pub mod sim;
 pub use envelope::{BoardMsg, Body, EncodeError, Packet, Reason, Reject};
 pub use inbox::Inbox;
 pub use reject_log::RejectLog;
+
+mod link;
+pub use link::{Libp2pLink, LinkError, LinkEvent, SendError};
