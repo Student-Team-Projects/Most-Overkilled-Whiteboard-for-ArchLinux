@@ -5,7 +5,11 @@ use std::{env, error::Error, net::SocketAddr, path::PathBuf, sync::OnceLock, tim
 
 use futures::{AsyncReadExt, AsyncWriteExt};
 use wb_core::{PeerId, Time};
-use wb_net::{Body, Libp2pLink, LinkEvent, Packet, Reason, config::MAX_DATAGRAM};
+use wb_net::{
+    Body, Libp2pLink, LinkEvent, Packet, Reason,
+    config::MAX_DATAGRAM,
+    rendezvous::{ProviderKey, SessionCode},
+};
 
 #[path = "support/config.rs"]
 mod config;
@@ -54,6 +58,9 @@ async fn main() -> Result<(), Failure> {
     let command = args
         .next()
         .ok_or("usage: link_probe listen|dial|raw-oversize ...")?;
+    if command == "rendezvous" {
+        return rendezvous_probe(args.collect()).await;
+    }
     let remote = if command == "dial" || command == "raw-oversize" {
         Some(
             args.next()
@@ -71,6 +78,70 @@ async fn main() -> Result<(), Failure> {
         return raw_oversize(remote.ok_or("remote required")?, listen).await;
     }
     run_link(remote, listen, &action).await
+}
+
+async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
+    let [role, rest @ ..] = args.as_slice() else {
+        return Err(
+            "usage: rendezvous bootstrap | host|join <code> <bootstrap-multiaddr> <advertise-ip>"
+                .into(),
+        );
+    };
+    let (code, bootstrap, advertise_ip) = match (role.as_str(), rest) {
+        ("bootstrap", [ip]) => (None, Vec::new(), Some(ip.parse::<std::net::IpAddr>()?)),
+        ("host" | "join", [code, bootstrap, ip]) => (Some(SessionCode::new(code)?), vec![bootstrap.clone()], Some(ip.parse::<std::net::IpAddr>()?)),
+        _ => return Err("usage: rendezvous bootstrap <advertise-ip> | host|join <code> <bootstrap-multiaddr> <advertise-ip>".into()),
+    };
+    let mut link =
+        Link::new_with_bootstrap(config::BOARD, "0.0.0.0:0".parse()?, &bootstrap).await?;
+    println!(
+        "LISTEN {} PEER {}",
+        link.listen_multiaddr(),
+        link.local_peer_id().0
+    );
+    if role == "bootstrap"
+        && let Some(ip) = advertise_ip
+    {
+        println!(
+            "BOOTSTRAP_ADDR {}",
+            link.listen_multiaddr()
+                .replace("/ip4/0.0.0.0", &format!("/ip4/{ip}"))
+        );
+    }
+    if let (Some(code), Some(ip)) = (&code, advertise_ip) {
+        link.confirm_external_address(SocketAddr::new(ip, link.listen_addr().port()))?;
+        let key = ProviderKey::derive(code);
+        let hex = key
+            .as_bytes()
+            .iter()
+            .fold(String::with_capacity(64), |mut value, byte| {
+                use std::fmt::Write as _;
+                let _ = write!(value, "{byte:02x}");
+                value
+            });
+        println!("PROVIDER_KEY {hex}");
+        link.join_session(code, None)?;
+    }
+    let stop = tokio::time::sleep(std::time::Duration::from_secs(config::RENDEZVOUS_SECONDS));
+    tokio::pin!(stop);
+    let started = Instant::now();
+    let mut tick = tokio::time::interval(POLL);
+    loop {
+        tokio::select! {
+            event = link.next_event() => match event {
+                LinkEvent::PeerUp(peer) => {
+                    println!("PeerUp peer={}", peer.0);
+                    if role != "bootstrap" { let payload = Packet::<Vec<u8>, Vec<u8>>::new(Body::Discovery(vec![role.as_bytes()[0]; 24])).encode()?; link.send(peer, &payload)?; println!("SENT peer={} len={}", peer.0, payload.len()); }
+                }
+                LinkEvent::PeerDown(peer) => println!("PeerDown peer={}", peer.0),
+                LinkEvent::Received(peer, bytes) => println!("Received peer={} len={}", peer.0, bytes.len()),
+            },
+            _ = tick.tick() => link.tick(Time(started.elapsed().as_millis().try_into().unwrap_or(u64::MAX))),
+            () = &mut stop => break,
+        }
+    }
+    println!("FINISHED");
+    Ok(())
 }
 
 async fn run_link(

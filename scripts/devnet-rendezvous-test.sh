@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# #71 Kademlia rendezvous scenario. Default uses ADR 0017 namespaces; --localhost uses loopback.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+D="$ROOT/scripts/devnet.sh"
+PROBE="$ROOT/target/debug/examples/link_probe"
+MODE=${1:-devnet}
+[[ "$MODE" == devnet || "$MODE" == --localhost ]] || { echo 'usage: devnet-rendezvous-test.sh [--localhost]' >&2; exit 2; }
+LOGS=$(mktemp -d "${TMPDIR:-/tmp}/wb-rendezvous.XXXXXX")
+CODE='rendezvous-secret-71'
+PIDS=()
+NETNS=0
+pass=0 fail=0
+SELF=$$
+cleanup() {
+  trap - EXIT INT TERM
+  for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
+  if ((NETNS)); then
+    for i in 0 1 2; do sudo ip netns pids "wb$i" | xargs -r sudo kill 2>/dev/null || true; done
+    "$D" down >/dev/null 2>&1 || true
+  fi
+  wait 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'echo "FAIL wall-clock budget exceeded; logs: $LOGS" >&2; exit 1' TERM
+(sleep 170; kill -TERM "$SELF") & PIDS+=("$!")
+check() { local label=$1; shift; if "$@"; then echo "PASS  $label"; pass=$((pass+1)); else echo "FAIL  $label (logs: $LOGS)"; fail=$((fail+1)); fi; }
+wait_for() { local file=$1 pattern=$2 deadline=$((SECONDS+$3)); until grep -Eq "$pattern" "$file" 2>/dev/null; do ((SECONDS < deadline)) || return 1; sleep .1; done; }
+start() {
+  local index=$1 name=$2; shift 2
+  if [[ "$MODE" == devnet ]]; then "$D" run "$index" "$PROBE" rendezvous "$@" >"$LOGS/$name" 2>&1 &
+  else "$PROBE" rendezvous "$@" >"$LOGS/$name" 2>&1 & fi
+  LAST_PID=$!; PIDS+=("$LAST_PID")
+}
+command -v cargo >/dev/null
+check 'build rendezvous probe' timeout 60 cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p wb-net --example link_probe
+((fail == 0)) || exit 1
+if [[ "$MODE" == devnet ]]; then
+  sudo -v; NETNS=1; "$D" up 3; IP0=10.77.0.10; IP1=10.77.0.11; IP2=10.77.0.12
+else
+  IP0=127.0.0.1; IP1=127.0.0.1; IP2=127.0.0.1
+fi
+echo "Evidence: $LOGS"
+start 0 bootstrap bootstrap "$IP0"
+wait_for "$LOGS/bootstrap" '^BOOTSTRAP_ADDR ' 8
+BOOTSTRAP=$(awk '/^BOOTSTRAP_ADDR / {print $2; exit}' "$LOGS/bootstrap")
+[[ -n "$BOOTSTRAP" ]] || { echo 'bootstrap address missing'; exit 1; }
+start 1 peer-a host "$CODE" "$BOOTSTRAP" "$IP1"
+wait_for "$LOGS/peer-a" '^PeerUp peer=' 15
+sleep 2
+start 2 peer-b join "$CODE" "$BOOTSTRAP" "$IP2"
+wait_for "$LOGS/peer-a" '^LISTEN ' 8; wait_for "$LOGS/peer-b" '^LISTEN ' 8
+aid=$(awk '/^LISTEN / {print $4; exit}' "$LOGS/peer-a")
+bid=$(awk '/^LISTEN / {print $4; exit}' "$LOGS/peer-b")
+start 2 peer-c join 'different-session-71' "$BOOTSTRAP" "$IP2"
+wait_for "$LOGS/peer-c" '^LISTEN ' 8
+check 'A and B discover each other through Kademlia provider lookup' bash -c 'deadline=$((SECONDS+35)); until grep -q "^PeerUp peer=$2$" "$1/peer-a" && grep -q "^PeerUp peer=$3$" "$1/peer-b"; do ((SECONDS < deadline)) || exit 1; sleep .1; done' _ "$LOGS" "$bid" "$aid"
+check 'A and B receive an envelope in both directions' bash -c 'deadline=$((SECONDS+5)); until grep -q "^Received peer=$2 " "$1/peer-a" && grep -q "^Received peer=$3 " "$1/peer-b"; do ((SECONDS < deadline)) || exit 1; sleep .1; done' _ "$LOGS" "$bid" "$aid"
+wait "$LAST_PID" || true
+check 'peer C on a different code does not connect to A or B' bash -c '! grep -Eq "^PeerUp peer=($2|$3)$" "$1/peer-c"' _ "$LOGS" "$aid" "$bid"
+check 'session code is absent from all probe output and provider-key hex is present' bash -c '! grep -R -F "$2" "$1" >/dev/null && grep -Eq "^PROVIDER_KEY [0-9a-f]{64}$" "$1/peer-a" && grep -Eq "^PROVIDER_KEY [0-9a-f]{64}$" "$1/peer-b"' _ "$LOGS" "$CODE"
+printf '\n---- %s passed, %s failed; runtime=%ss; evidence: %s\n' "$pass" "$fail" "$SECONDS" "$LOGS"
+if ((fail)); then for log in "$LOGS"/*; do [[ -f "$log" ]] && { echo "--- $log"; cat "$log"; }; done; fi
+((fail == 0))

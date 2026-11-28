@@ -4,6 +4,7 @@ use std::time::Duration;
 pub const BOARD: wb_core::BoardId = wb_core::BoardId([1; 8]);
 pub const POLL: Duration = Duration::from_millis(100);
 pub const DEFAULT_SECONDS: u64 = 12;
+pub const RENDEZVOUS_SECONDS: u64 = 60;
 pub const FOLLOWUP_DELAY: Duration = Duration::from_secs(1);
 pub const MALFORMED_GOOD_SIZE: usize = 32;
 pub const RAW_READY_SIZE: usize = 16;
