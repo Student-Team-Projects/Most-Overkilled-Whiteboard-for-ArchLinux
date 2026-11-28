@@ -3,7 +3,11 @@
 pub mod config;
 mod envelope;
 mod inbox;
+/// Parsing and normalization for manual session joins.
+pub mod join;
 mod reject_log;
+/// Session codes and deterministic rendezvous provider keys.
+pub mod rendezvous;
 /// Deterministic in-process simulation of whiteboard peers.
 pub mod sim;
 
