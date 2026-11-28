@@ -6,6 +6,7 @@ use std::{
     collections::{HashMap, VecDeque},
     marker::PhantomData,
     net::SocketAddr,
+    str::FromStr,
 };
 
 use futures::{StreamExt, stream::FuturesUnordered};
@@ -13,6 +14,7 @@ use libp2p::{
     Multiaddr, PeerId as LibPeer, StreamProtocol, Swarm, SwarmBuilder,
     core::ConnectedPoint,
     identify, identity,
+    kad::{self, store::MemoryStore},
     multiaddr::Protocol,
     noise,
     swarm::{NetworkBehaviour, SwarmEvent, dial_opts::DialOpts},
@@ -26,6 +28,8 @@ use wb_core::{BoardId, PeerId, Time};
 use crate::{
     Inbox, Reason,
     config::{LINK_IDENTIFY, LINK_PROTOCOL, LINK_QUEUE, MAX_DATAGRAM},
+    join::JoinAddress,
+    rendezvous::{ProviderKey, SessionCode},
 };
 use retry::Retry;
 use session::{Job, Session};
@@ -72,6 +76,12 @@ pub enum LinkError {
     /// A direct dial could not be started.
     #[error("QUIC dial: {0}")]
     Dial(String),
+    /// Rendezvous could not publish a session provider record.
+    #[error("Kademlia provider announce: {0}")]
+    Rendezvous(String),
+    /// A supplied bootstrap address is not a qualified `/p2p` multiaddr.
+    #[error("invalid bootstrap multiaddr: {0}")]
+    Bootstrap(String),
 }
 
 #[derive(NetworkBehaviour)]
@@ -79,15 +89,22 @@ pub enum LinkError {
 struct Behaviour {
     identify: identify::Behaviour,
     streams: libp2p_stream::Behaviour,
+    kad: kad::Behaviour<MemoryStore>,
 }
 
 enum BehaviourEvent {
     Identify(Box<identify::Event>),
+    Kad(Box<kad::Event>),
     Streams,
 }
 impl From<identify::Event> for BehaviourEvent {
     fn from(event: identify::Event) -> Self {
         Self::Identify(Box::new(event))
+    }
+}
+impl From<kad::Event> for BehaviourEvent {
+    fn from(event: kad::Event) -> Self {
+        Self::Kad(Box::new(event))
     }
 }
 impl From<()> for BehaviourEvent {
@@ -145,14 +162,39 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
     /// # Errors
     /// Returns a local setup or listener error. A Tokio runtime must be active.
     pub async fn new(board: BoardId, listen: SocketAddr) -> Result<Self, LinkError> {
+        Self::new_with_bootstrap(board, listen, &[]).await
+    }
+
+    /// Creates a fresh adapter and adds the supplied `/p2p` bootstrap multiaddrs to Kademlia.
+    ///
+    /// Bootstrap addresses are caller configuration and are never persisted by the adapter.
+    ///
+    /// # Errors
+    /// Returns a setup, listener, or bootstrap-address error. A Tokio runtime must be active.
+    pub async fn new_with_bootstrap(
+        board: BoardId,
+        listen: SocketAddr,
+        bootstrap: &[String],
+    ) -> Result<Self, LinkError> {
         let key = identity::Keypair::generate_ed25519();
+        let local_peer = LibPeer::from_public_key(&key.public());
         let noise = noise::Config::new(&key).map_err(|e| LinkError::Noise(e.to_string()))?;
+        let mut kad = kad::Behaviour::new(local_peer, MemoryStore::new(local_peer));
+        kad.set_mode(Some(kad::Mode::Server));
+        let bootstrap_peers = bootstrap
+            .iter()
+            .map(|address| parse_bootstrap(address))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (peer, address) in &bootstrap_peers {
+            kad.add_address(peer, address.clone());
+        }
         let behaviour = Behaviour {
             identify: identify::Behaviour::new(identify::Config::new(
                 LINK_IDENTIFY.to_owned(),
                 key.public(),
             )),
             streams: libp2p_stream::Behaviour::new(),
+            kad,
         };
         let incoming = behaviour
             .streams
@@ -182,6 +224,9 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 _ => {}
             }
         };
+        if !bootstrap_peers.is_empty() {
+            let _ = swarm.behaviour_mut().kad.bootstrap();
+        }
         let (notice_tx, notices) = mpsc::channel(LINK_QUEUE);
         Ok(Self {
             swarm,
@@ -212,6 +257,14 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         self.listen_addr
     }
 
+    /// The bound QUIC multiaddr qualified with this swarm's peer identity.
+    #[must_use]
+    pub fn listen_multiaddr(&self) -> String {
+        Multiaddr::from_socket(self.listen_addr)
+            .with(Protocol::P2p(*self.swarm.local_peer_id()))
+            .to_string()
+    }
+
     /// Starts a direct QUIC dial. Discovery and manual-join parsing belong to a higher layer.
     ///
     /// # Errors
@@ -220,6 +273,35 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         self.swarm
             .dial(Multiaddr::from_socket(remote))
             .map_err(|e| LinkError::Dial(e.to_string()))
+    }
+
+    /// Announces this peer and searches the DHT for peers using the session code.
+    ///
+    /// Only the derived hash is placed in Kademlia requests. An optional manual endpoint is
+    /// dialed immediately using the existing QUIC connection path; the code remains local.
+    ///
+    /// # Errors
+    /// Returns if the local provider record cannot be queued or the manual dial cannot start.
+    pub fn join_session(
+        &mut self,
+        code: &SessionCode,
+        address: Option<&JoinAddress>,
+    ) -> Result<(), LinkError> {
+        let key = dht_key(&ProviderKey::derive(code));
+        self.swarm
+            .behaviour_mut()
+            .kad
+            .start_providing(key.clone())
+            .map_err(|error| LinkError::Rendezvous(error.to_string()))?;
+        self.swarm.behaviour_mut().kad.get_providers(key);
+        if let Some(JoinAddress::Multiaddr(address)) = address {
+            let address = Multiaddr::from_str(address.as_str())
+                .map_err(|error| LinkError::Dial(error.to_string()))?;
+            self.swarm
+                .dial(address)
+                .map_err(|error| LinkError::Dial(error.to_string()))?;
+        }
+        Ok(())
     }
 
     /// Accepts one envelope for the peer's current stream; success does not confirm delivery.
@@ -354,13 +436,37 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                     peer.identified = true;
                     for addr in info.listen_addrs {
                         if !peer.addresses.contains(&addr) {
-                            peer.addresses.push(addr);
+                            peer.addresses.push(addr.clone());
                         }
+                        self.swarm.behaviour_mut().kad.add_address(&id, addr);
                     }
                     self.announce(id);
                 }
             }
+            SwarmEvent::Behaviour(BehaviourEvent::Kad(event)) => self.kad_event(*event),
             _ => {}
+        }
+    }
+
+    fn kad_event(&mut self, event: kad::Event) {
+        if let kad::Event::OutboundQueryProgressed { result, .. } = event {
+            match result {
+                kad::QueryResult::StartProviding(Ok(announced)) => {
+                    // The first lookup may finish before this provider reaches the DHT.
+                    self.swarm.behaviour_mut().kad.get_providers(announced.key);
+                }
+                kad::QueryResult::GetProviders(Ok(kad::GetProvidersOk::FoundProviders {
+                    providers,
+                    ..
+                })) => {
+                    for peer in providers {
+                        if peer != *self.swarm.local_peer_id() {
+                            let _ = self.swarm.dial(DialOpts::peer_id(peer).build());
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -463,6 +569,19 @@ impl FromSocket for Multiaddr {
             .with(Protocol::Udp(socket.port()))
             .with(Protocol::QuicV1)
     }
+}
+
+fn parse_bootstrap(value: &str) -> Result<(LibPeer, Multiaddr), LinkError> {
+    let mut address =
+        Multiaddr::from_str(value).map_err(|error| LinkError::Bootstrap(error.to_string()))?;
+    let Some(Protocol::P2p(peer)) = address.pop() else {
+        return Err(LinkError::Bootstrap(value.to_owned()));
+    };
+    Ok((peer, address))
+}
+
+fn dht_key(key: &ProviderKey) -> kad::RecordKey {
+    kad::RecordKey::new(key.as_bytes())
 }
 
 trait FromQuicAddress: Sized {
