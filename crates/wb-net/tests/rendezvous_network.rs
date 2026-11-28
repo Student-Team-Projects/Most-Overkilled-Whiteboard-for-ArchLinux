@@ -3,15 +3,99 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::support::config::{
-    INVALID_EXTERNAL_ADDRESSES, LINK_TIMEOUT, LOCAL_LISTEN, OTHER_RENDEZVOUS_CODE, OURS,
-    RENDEZVOUS_CODE, WILDCARD_LISTEN,
+    INVALID_EXTERNAL_ADDRESSES, KADEMLIA_RETRY_WINDOW, LINK_TIMEOUT, LOCAL_LISTEN,
+    OTHER_RENDEZVOUS_CODE, OURS, RECONNECT_AT, RENDEZVOUS_CODE, WILDCARD_LISTEN,
 };
 use crate::support::link::TestLink;
 use crate::support::log_capture::{TraceCapture, capture_logs, logs};
-use crate::support::rendezvous::{Holder, participant};
+use crate::support::rendezvous::{
+    Holder, connect_through, manually_joined, participant, session_participant, settle_links,
+};
 use wb_net::rendezvous::ProviderKey;
 use wb_net::rendezvous::SessionCode;
 use wb_net::{LinkError, LinkEvent, join::JoinCommand};
+
+#[tokio::test]
+async fn kademlia_manual_peer_waits_for_link_retry_tick() {
+    let (mut remote, mut adapter) = Holder::manual_peer().await;
+    adapter.connect(remote.listen_addr()).unwrap();
+    tokio::time::timeout(LINK_TIMEOUT, async {
+        loop {
+            tokio::select! {
+                () = remote.step() => {}
+                event = adapter.next_event() => if matches!(event, LinkEvent::PeerUp(_)) { break; }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    remote.settle(&mut adapter).await;
+    remote.cut(&adapter);
+    let started = std::time::Instant::now();
+    let mut down = false;
+    let reconnected = tokio::time::timeout(KADEMLIA_RETRY_WINDOW, async {
+        loop {
+            tokio::select! {
+                () = remote.step() => {}
+                event = adapter.next_event() => match event {
+                    LinkEvent::PeerDown(_) => down = true,
+                    LinkEvent::PeerUp(_) if down => break,
+                    _ => {}
+                }
+            }
+        }
+    })
+    .await
+    .is_ok();
+    println!(
+        "PeerDown={down}; reconnect_without_tick={reconnected}; elapsed={:?}",
+        started.elapsed()
+    );
+    assert_eq!(remote.outbound_connections, 0, "remote initiated a dial");
+    assert!(down, "disconnect was never observed");
+    assert!(
+        !reconnected,
+        "Kademlia bypassed Link's first 1000ms retry deadline"
+    );
+
+    adapter.tick(RECONNECT_AT);
+    tokio::time::timeout(LINK_TIMEOUT, async {
+        loop {
+            tokio::select! {
+                () = remote.step() => {}
+                event = adapter.next_event() => if matches!(event, LinkEvent::PeerUp(_)) { break; }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(remote.outbound_connections, 0);
+}
+
+#[tokio::test]
+async fn same_code_discovers_through_a_production_bootstrap() {
+    let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
+    let mut bootstrap = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+    let seeds = [bootstrap.listen_multiaddr()];
+    let mut provider = session_participant(&seeds, &code).await;
+    settle_links(&mut provider, &mut bootstrap).await;
+    let mut consumer = session_participant(&seeds, &code).await;
+    connect_through(&mut provider, &mut bootstrap, &mut consumer).await;
+}
+
+#[tokio::test]
+async fn manually_joined_participant_is_discoverable_by_a_third_peer() {
+    let (mut provider, mut seed, code) = manually_joined(true).await;
+    let mut consumer = session_participant(&[seed.listen_multiaddr()], &code).await;
+    connect_through(&mut seed, &mut provider, &mut consumer).await;
+}
+
+#[tokio::test]
+async fn unconfirmed_manual_seed_forwards_discovery_to_an_existing_provider() {
+    let (mut provider, mut seed, code) = manually_joined(false).await;
+    let mut consumer = session_participant(&[seed.listen_multiaddr()], &code).await;
+    connect_through(&mut provider, &mut seed, &mut consumer).await;
+}
 
 #[tokio::test]
 async fn provider_announcement_contains_dialable_addresses() {

@@ -39,10 +39,11 @@ pub struct Holder {
     pub lookups: usize,
     pub provider_responses: usize,
     pub identified: Vec<identify::Info>,
+    pub outbound_connections: usize,
     noise: noise::Config,
     incoming: libp2p_stream::IncomingStreams,
-    handshakes: FuturesUnordered<BoxFuture<'static, super::raw_link::Wire>>,
-    wires: Vec<super::raw_link::Wire>,
+    handshakes: FuturesUnordered<BoxFuture<'static, noise::Output<libp2p::Stream>>>,
+    wires: Vec<noise::Output<libp2p::Stream>>,
 }
 
 impl Holder {
@@ -92,6 +93,7 @@ impl Holder {
             lookups: 0,
             provider_responses: 0,
             identified: Vec::new(),
+            outbound_connections: 0,
             noise,
             incoming,
             handshakes: FuturesUnordered::new(),
@@ -115,6 +117,11 @@ impl Holder {
             }
         };
         match event {
+            SwarmEvent::ConnectionEstablished { endpoint, .. } => {
+                if endpoint.is_dialer() {
+                    self.outbound_connections += 1;
+                }
+            }
             SwarmEvent::Behaviour(BehaviourEvent::Kad(kad::Event::InboundRequest {
                 request,
                 ..
@@ -241,6 +248,42 @@ impl Holder {
             .store_mut()
             .take_lookup_keys()
     }
+
+    /// Select the adapter as stream opener: the holder only accepts whiteboard streams.
+    pub async fn manual_peer() -> (Self, TestLink) {
+        loop {
+            let holder = Self::new().await;
+            let link = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+            let adapter: Multiaddr = link.listen_multiaddr().parse().unwrap();
+            if let Some(Protocol::P2p(peer)) = adapter.iter().last()
+                && peer < *holder.swarm.local_peer_id()
+            {
+                return (holder, link);
+            }
+        }
+    }
+
+    pub fn listen_addr(&self) -> std::net::SocketAddr {
+        let address: Multiaddr = self.address.parse().unwrap();
+        let mut parts = address.iter();
+        let Some(Protocol::Ip4(ip)) = parts.next() else {
+            unreachable!("holder listens on IPv4 localhost");
+        };
+        let Some(Protocol::Udp(port)) = parts.next() else {
+            unreachable!("holder listens on QUIC");
+        };
+        (ip, port).into()
+    }
+
+    /// Remove routing knowledge before cutting transport, so only the adapter can redial.
+    pub fn cut(&mut self, adapter: &TestLink) {
+        let address: Multiaddr = adapter.listen_multiaddr().parse().unwrap();
+        let Some(Protocol::P2p(peer)) = address.iter().last() else {
+            unreachable!("adapter address is peer-qualified");
+        };
+        self.swarm.behaviour_mut().kad.remove_peer(&peer);
+        self.swarm.disconnect_peer_id(peer).unwrap();
+    }
 }
 
 pub async fn participant(holder: &Holder, code: Option<&SessionCode>) -> TestLink {
@@ -259,4 +302,70 @@ pub fn multiaddr(command: &JoinCommand) -> Option<&str> {
     match command.address()? {
         JoinAddress::Multiaddr(address) => Some(address.as_str()),
     }
+}
+
+pub async fn connected(left: &mut TestLink, right: &mut TestLink) {
+    tokio::time::timeout(LINK_TIMEOUT, async {
+        let (mut left_up, mut right_up) = (false, false);
+        while !left_up || !right_up {
+            tokio::select! {
+                event = left.next_event() => left_up |= event == LinkEvent::PeerUp(right.local_peer_id()),
+                event = right.next_event() => right_up |= event == LinkEvent::PeerUp(left.local_peer_id()),
+            }
+        }
+    }).await.unwrap();
+}
+
+pub async fn settle_links(left: &mut TestLink, right: &mut TestLink) {
+    let _ = tokio::time::timeout(RENDEZVOUS_SETTLE, async {
+        loop {
+            tokio::select! {
+                _ = left.next_event() => {}
+                _ = right.next_event() => {}
+            }
+        }
+    })
+    .await;
+}
+
+pub async fn connect_through(left: &mut TestLink, seed: &mut TestLink, right: &mut TestLink) {
+    tokio::time::timeout(LINK_TIMEOUT, async {
+        let (mut left_up, mut right_up) = (false, false);
+        while !left_up || !right_up {
+            tokio::select! {
+                event = left.next_event() => left_up |= event == LinkEvent::PeerUp(right.local_peer_id()),
+                _ = seed.next_event() => {}
+                event = right.next_event() => right_up |= event == LinkEvent::PeerUp(left.local_peer_id()),
+            }
+        }
+    }).await.unwrap();
+}
+
+pub async fn session_participant(bootstrap: &[String], code: &SessionCode) -> TestLink {
+    let mut link = TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, bootstrap)
+        .await
+        .unwrap();
+    link.confirm_external_address(link.listen_addr()).unwrap();
+    link.join_session(code, None).unwrap();
+    link
+}
+
+pub async fn manually_joined(confirmed: bool) -> (TestLink, TestLink, SessionCode) {
+    let code = SessionCode::new(super::config::RENDEZVOUS_CODE).unwrap();
+    let mut provider = session_participant(&[], &code).await;
+    let mut seed = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+    if confirmed {
+        seed.confirm_external_address(seed.listen_addr()).unwrap();
+    }
+    let command = JoinCommand::parse(&format!(
+        "join {} {}",
+        code.as_str(),
+        provider.listen_addr()
+    ))
+    .unwrap();
+    seed.join_session(command.session_code(), command.address())
+        .unwrap();
+    connected(&mut provider, &mut seed).await;
+    settle_links(&mut provider, &mut seed).await;
+    (provider, seed, code)
 }

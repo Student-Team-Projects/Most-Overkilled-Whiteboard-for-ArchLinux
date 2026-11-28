@@ -1,4 +1,5 @@
 //! Opaque QUIC adapter. libp2p identities, protocols, and swarm types stay inside this module.
+mod dial_gate;
 mod retry;
 mod session;
 
@@ -93,6 +94,7 @@ pub enum LinkError {
 #[derive(NetworkBehaviour)]
 #[behaviour(to_swarm = "BehaviourEvent")]
 struct Behaviour {
+    dial_gate: dial_gate::DialGate,
     identify: identify::Behaviour,
     streams: libp2p_stream::Behaviour,
     kad: kad::Behaviour<MemoryStore>,
@@ -116,6 +118,11 @@ impl From<kad::Event> for BehaviourEvent {
 impl From<()> for BehaviourEvent {
     fn from((): ()) -> Self {
         Self::Streams
+    }
+}
+impl From<std::convert::Infallible> for BehaviourEvent {
+    fn from(event: std::convert::Infallible) -> Self {
+        match event {}
     }
 }
 
@@ -195,6 +202,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
             kad.add_address(peer, address.clone());
         }
         let behaviour = Behaviour {
+            dial_gate: dial_gate::DialGate::default(),
             identify: identify::Behaviour::new(identify::Config::new(
                 LINK_IDENTIFY.to_owned(),
                 key.public(),
@@ -303,9 +311,17 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
     /// # Errors
     /// Returns `Dial` if the local swarm cannot start the attempt. Remote failure is asynchronous.
     pub fn connect(&mut self, remote: SocketAddr) -> Result<(), LinkError> {
-        self.swarm
-            .dial(Multiaddr::from_socket(remote))
+        self.dial(Multiaddr::from_socket(remote).into())
             .map_err(|e| LinkError::Dial(e.to_string()))
+    }
+
+    // Explicit joins and due retries may dial; background behaviours must respect backoff.
+    fn dial(&mut self, dial: DialOpts) -> Result<(), libp2p::swarm::DialError> {
+        self.swarm
+            .behaviour_mut()
+            .dial_gate
+            .allow_dial(dial.connection_id());
+        self.swarm.dial(dial)
     }
 
     /// Announces this peer and searches the DHT for peers using the session code.
@@ -338,8 +354,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         if let Some(JoinAddress::Multiaddr(address)) = address {
             let address = Multiaddr::from_str(address.as_str())
                 .map_err(|error| LinkError::Dial(error.to_string()))?;
-            self.swarm
-                .dial(address)
+            self.dial(address.into())
                 .map_err(|error| LinkError::Dial(error.to_string()))?;
         }
         Ok(())
@@ -385,19 +400,29 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
     pub fn tick(&mut self, now: Time) {
         self.now = self.now.max(now);
         self.inbox.tick(self.now);
-        self.peers
-            .retain(|_, peer| peer.session.is_some() || !peer.retry.expired(self.now));
+        self.peers.retain(|id, peer| {
+            if peer.session.is_some() || !peer.retry.expired(self.now) {
+                return true;
+            }
+            // Forget DHT routing too, so its maintenance cannot resurrect an expired Link peer.
+            self.swarm.behaviour_mut().kad.remove_peer(id);
+            self.swarm.behaviour_mut().dial_gate.unblock(*id);
+            false
+        });
         self.reconnect_due();
     }
 
     fn reconnect_due(&mut self) {
         for (id, peer) in &mut self.peers {
             if !self.swarm.is_connected(id) && peer.retry.due(self.now) {
-                let _ = self.swarm.dial(
-                    DialOpts::peer_id(*id)
-                        .addresses(peer.addresses.clone())
-                        .build(),
-                );
+                let dial = DialOpts::peer_id(*id)
+                    .addresses(peer.addresses.clone())
+                    .build();
+                self.swarm
+                    .behaviour_mut()
+                    .dial_gate
+                    .allow_dial(dial.connection_id());
+                let _ = self.swarm.dial(dial);
             }
         }
     }
@@ -433,6 +458,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 endpoint,
                 ..
             } => {
+                self.swarm.behaviour_mut().dial_gate.unblock(id);
                 let peer = self.peers.entry(id).or_insert_with(Peer::new);
                 // A successful authenticated QUIC connection is contact, even while its
                 // whiteboard stream is still negotiating.
@@ -576,6 +602,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
 
     fn down(&mut self, id: LibPeer) {
         if let Some(peer) = self.peers.get_mut(&id) {
+            self.swarm.behaviour_mut().dial_gate.block(id);
             if let Some(session) = peer.session.take() {
                 session.abort.abort();
                 if session.announced {

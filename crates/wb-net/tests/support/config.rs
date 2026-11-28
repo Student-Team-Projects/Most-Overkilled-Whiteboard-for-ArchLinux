@@ -114,3 +114,5 @@ pub const WILDCARD_LISTEN: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
 /// Initial tracing span identity for the test subscriber.
 pub const INITIAL_TRACE_SPAN: u64 = 1;
+/// Covers Kademlia's 500 ms bootstrap throttle, before Link's first one-second retry.
+pub const KADEMLIA_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_millis(900);
