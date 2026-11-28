@@ -76,3 +76,45 @@ pub const BEFORE_FORGET: wb_core::Time = wb_core::Time(119_999);
 pub const FORGET_AT: wb_core::Time = wb_core::Time(120_000);
 /// Even a much later tick must not retry a forgotten peer.
 pub const AFTER_FORGET: wb_core::Time = wb_core::Time(180_000);
+
+/// QUIC endpoint fixtures for join parsing (documentation-only IP ranges).
+pub const JOIN_IPV4_SOCKET: &str = "192.0.2.4:4567";
+pub const JOIN_IPV6_SOCKET: &str = "[2001:db8::1]:4567";
+pub const JOIN_IPV4_QUIC: &str = "/ip4/192.0.2.4/udp/4567/quic-v1";
+pub const JOIN_IPV6_QUIC: &str = "/ip6/2001:db8::1/udp/4567/quic-v1";
+pub const JOIN_TCP: &str = "/ip4/192.0.2.4/tcp/4567";
+pub const JOIN_ZERO_PORT: &str = "192.0.2.4:0";
+pub const JOIN_OVERFLOW_PORT: &str = "192.0.2.4:65536";
+/// Invalid peer qualifiers must fail before join has network effects.
+pub const JOIN_BAD_PEER_SUFFIXES: [&str; 3] = ["/p2p/garbage", "/p2p/", "/p2p"];
+/// DNS protocols are unsupported by the M1 QUIC transport.
+pub const JOIN_DNS_ENDPOINTS: [&str; 4] = [
+    "/dns/localhost/udp/4567/quic-v1",
+    "/dns4/localhost/udp/4567/quic-v1",
+    "/dns6/localhost/udp/4567/quic-v1",
+    "/dnsaddr/localhost/udp/4567/quic-v1",
+];
+/// Allow immediate provider publication/lookup queries to finish before a late join.
+pub const RENDEZVOUS_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+/// Bounded observation window for real-network negative rendezvous cases.
+pub const RENDEZVOUS_QUIET: std::time::Duration = std::time::Duration::from_secs(1);
+/// Session values used to distinguish equal-key and different-key lookups.
+pub const RENDEZVOUS_CODE: &str = "test-secret-session-71";
+pub const OTHER_RENDEZVOUS_CODE: &str = "other-secret-session-71";
+/// Syntactically valid Ed25519 peer identity; no running peer is required for parser tests.
+pub const JOIN_PEER_ID: &str = "12D3KooWGgcugpCMwtNVsxfqeKgC7LUG4RXfC763xHCB6MidCQnb";
+/// Endpoints that cannot be explicitly advertised as dialable unicast addresses.
+pub const INVALID_EXTERNAL_ADDRESSES: [&str; 7] = [
+    "0.0.0.0:4567",
+    "[::]:4567",
+    "127.0.0.1:0",
+    "224.0.0.1:4567",
+    "[ff02::1]:4567",
+    "255.255.255.255:4567",
+    "[fe80::1%3]:4567",
+];
+/// A wildcard bind must not count as an externally reachable address.
+pub const WILDCARD_LISTEN: std::net::SocketAddr =
+    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
+/// Initial tracing span identity for the test subscriber.
+pub const INITIAL_TRACE_SPAN: u64 = 1;

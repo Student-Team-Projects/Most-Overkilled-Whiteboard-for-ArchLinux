@@ -79,6 +79,12 @@ pub enum LinkError {
     /// Rendezvous could not publish a session provider record.
     #[error("Kademlia provider announce: {0}")]
     Rendezvous(String),
+    /// A DHT-only join requires a caller-confirmed reachable address for publication.
+    #[error("confirm a reachable QUIC address before joining a session")]
+    NoExternalAddress,
+    /// An advertised address must have a concrete unicast IP, nonzero port and no scope ID.
+    #[error("external QUIC address requires a concrete unicast IP, nonzero port and no scope ID")]
+    InvalidExternalAddress,
     /// A supplied bootstrap address is not a qualified `/p2p` multiaddr.
     #[error("invalid bootstrap multiaddr: {0}")]
     Bootstrap(String),
@@ -265,6 +271,33 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
             .to_string()
     }
 
+    /// Confirms a QUIC address as reachable by the intended rendezvous peers.
+    ///
+    /// The caller must establish reachability, including any NAT mapping, before calling.
+    /// A bound listener or an Identify observation alone is not confirmation. The address
+    /// is included in provider announcements; loopback is suitable only for local peers.
+    /// Call before `join_session`. Wildcard listeners are never advertised automatically.
+    ///
+    /// # Errors
+    /// Returns `InvalidExternalAddress` for an unspecified, broadcast or multicast IP,
+    /// a zero port, or an IPv6 scope ID that a QUIC multiaddr cannot preserve.
+    pub fn confirm_external_address(&mut self, address: SocketAddr) -> Result<(), LinkError> {
+        let unsupported_ip = match address {
+            SocketAddr::V4(addr) => addr.ip().is_broadcast(),
+            SocketAddr::V6(addr) => addr.scope_id() != 0,
+        };
+        if address.ip().is_unspecified()
+            || address.ip().is_multicast()
+            || address.port() == 0
+            || unsupported_ip
+        {
+            return Err(LinkError::InvalidExternalAddress);
+        }
+        self.swarm
+            .add_external_address(Multiaddr::from_socket(address));
+        Ok(())
+    }
+
     /// Starts a direct QUIC dial. Discovery and manual-join parsing belong to a higher layer.
     ///
     /// # Errors
@@ -279,20 +312,28 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
     ///
     /// Only the derived hash is placed in Kademlia requests. An optional manual endpoint is
     /// dialed immediately using the existing QUIC connection path; the code remains local.
+    /// First call `confirm_external_address` with an address reachable by the intended peers
+    /// for provider publication. With only a manual endpoint, lookup and direct dialing work
+    /// without confirmation, but this peer does not publish an address-free provider record.
     ///
     /// # Errors
-    /// Returns if the local provider record cannot be queued or the manual dial cannot start.
+    /// Returns `NoExternalAddress` before any network effects if neither a reachable address
+    /// nor a manual endpoint is available, or an error if publication or dialing cannot start.
     pub fn join_session(
         &mut self,
         code: &SessionCode,
         address: Option<&JoinAddress>,
     ) -> Result<(), LinkError> {
         let key = dht_key(&ProviderKey::derive(code));
-        self.swarm
-            .behaviour_mut()
-            .kad
-            .start_providing(key.clone())
-            .map_err(|error| LinkError::Rendezvous(error.to_string()))?;
+        if self.swarm.external_addresses().next().is_some() {
+            self.swarm
+                .behaviour_mut()
+                .kad
+                .start_providing(key.clone())
+                .map_err(|error| LinkError::Rendezvous(error.to_string()))?;
+        } else if address.is_none() {
+            return Err(LinkError::NoExternalAddress);
+        }
         self.swarm.behaviour_mut().kad.get_providers(key);
         if let Some(JoinAddress::Multiaddr(address)) = address {
             let address = Multiaddr::from_str(address.as_str())
@@ -442,7 +483,6 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                         if !peer.addresses.contains(&addr) {
                             peer.addresses.push(addr.clone());
                         }
-                        self.swarm.behaviour_mut().kad.add_address(&id, addr);
                     }
                     self.announce(id);
                 }

@@ -1,28 +1,27 @@
 use std::{net::IpAddr, str::FromStr};
 
+use libp2p::{Multiaddr, multiaddr::Protocol};
 use thiserror::Error;
 
 use crate::rendezvous::SessionCode;
 
-/// A validated multiaddr string that identifies a QUIC v1 endpoint.
+/// A validated IP/UDP/QUIC v1 endpoint, optionally qualified with a valid peer ID.
+///
+/// DNS endpoints are unsupported by the M1 transport and are rejected during parsing.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct QuicMultiaddr(String);
 
 impl QuicMultiaddr {
     fn parse(value: &str) -> Result<Self, JoinError> {
-        let parts: Vec<&str> = value.split('/').skip(1).collect();
-        if !value.starts_with('/') || parts.len() < 5 {
-            return Err(JoinError::InvalidAddress);
-        }
-        let valid_host = match parts[0] {
-            "ip4" => parts[1].parse::<std::net::Ipv4Addr>().is_ok(),
-            "ip6" => parts[1].parse::<std::net::Ipv6Addr>().is_ok(),
-            "dns" | "dns4" | "dns6" | "dnsaddr" => !parts[1].is_empty(),
-            _ => false,
-        };
-        let valid_port = parts[2] == "udp" && parts[3].parse::<u16>().is_ok_and(|port| port != 0);
-        let valid_quic = parts[4] == "quic-v1";
-        let optional_peer = parts.len() == 5 || (parts.len() == 7 && parts[5] == "p2p");
+        let address = value
+            .parse::<Multiaddr>()
+            .map_err(|_| JoinError::InvalidAddress)?;
+        let mut parts = address.iter();
+        let valid_host = matches!(parts.next(), Some(Protocol::Ip4(_) | Protocol::Ip6(_)));
+        let valid_port = matches!(parts.next(), Some(Protocol::Udp(port)) if port != 0);
+        let valid_quic = matches!(parts.next(), Some(Protocol::QuicV1));
+        let optional_peer =
+            matches!(parts.next(), None | Some(Protocol::P2p(_))) && parts.next().is_none();
         if !valid_host || !valid_port || !valid_quic || !optional_peer {
             return Err(JoinError::InvalidAddress);
         }
@@ -56,7 +55,8 @@ impl JoinCommand {
     /// # Errors
     ///
     /// Returns a typed error if the command is malformed, its code is missing or
-    /// invalid, or its endpoint is not a valid QUIC address.
+    /// invalid, or its endpoint is not an IP/UDP/QUIC v1 address with a nonzero port
+    /// and an optional valid peer ID. DNS endpoints return `JoinError::InvalidAddress`.
     pub fn parse(input: &str) -> Result<Self, JoinError> {
         let mut words = input.split_whitespace();
         let Some(command) = words.next() else {
@@ -102,8 +102,9 @@ pub enum JoinError {
     /// The provided code is empty or contains whitespace.
     #[error("session code must be non-empty and contain no whitespace")]
     InvalidCode,
-    /// The endpoint is not a valid IP socket address or QUIC multiaddr.
-    #[error("address must be an IP socket address or QUIC multiaddr")]
+    /// The endpoint is not an IP socket address or IP/UDP/QUIC v1 multiaddr.
+    /// DNS endpoints are unsupported and return this error too.
+    #[error("address must be an IP socket address or IP/UDP/QUIC v1 multiaddr")]
     InvalidAddress,
 }
 

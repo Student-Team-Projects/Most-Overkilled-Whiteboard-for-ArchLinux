@@ -1,5 +1,14 @@
-use wb_net::join::{JoinAddress, JoinCommand, JoinError};
+use wb_net::join::{JoinCommand, JoinError};
 use wb_net::rendezvous::{ProviderKey, SessionCode};
+
+use crate::support::{
+    config::{
+        JOIN_BAD_PEER_SUFFIXES, JOIN_DNS_ENDPOINTS, JOIN_IPV4_QUIC, JOIN_IPV4_SOCKET,
+        JOIN_IPV6_QUIC, JOIN_IPV6_SOCKET, JOIN_OVERFLOW_PORT, JOIN_PEER_ID, JOIN_TCP,
+        JOIN_ZERO_PORT,
+    },
+    rendezvous::multiaddr,
+};
 
 #[test]
 fn provider_key_matches_named_sha256_vectors() {
@@ -52,22 +61,21 @@ fn join_accepts_only_a_session_code() {
 
 #[test]
 fn join_normalizes_ipv4_socket_addresses_to_quic() {
-    let command = JoinCommand::parse("join board-7 192.0.2.4:4567").expect("valid IPv4");
-    assert_eq!(multiaddr(&command), Some("/ip4/192.0.2.4/udp/4567/quic-v1"));
+    let command =
+        JoinCommand::parse(&format!("join board-7 {JOIN_IPV4_SOCKET}")).expect("valid IPv4");
+    assert_eq!(multiaddr(&command), Some(JOIN_IPV4_QUIC));
 }
 
 #[test]
 fn join_normalizes_bracketed_ipv6_socket_addresses_to_quic() {
-    let command = JoinCommand::parse("join board-7 [2001:db8::1]:4567").expect("valid IPv6");
-    assert_eq!(
-        multiaddr(&command),
-        Some("/ip6/2001:db8::1/udp/4567/quic-v1")
-    );
+    let command =
+        JoinCommand::parse(&format!("join board-7 {JOIN_IPV6_SOCKET}")).expect("valid IPv6");
+    assert_eq!(multiaddr(&command), Some(JOIN_IPV6_QUIC));
 }
 
 #[test]
 fn join_preserves_a_quic_multiaddr() {
-    let address = "/ip4/192.0.2.4/udp/4567/quic-v1";
+    let address = JOIN_IPV4_QUIC;
     let command =
         JoinCommand::parse(&format!("join board-7 {address}")).expect("valid QUIC multiaddr");
     assert_eq!(multiaddr(&command), Some(address));
@@ -75,22 +83,40 @@ fn join_preserves_a_quic_multiaddr() {
 
 #[test]
 fn join_rejects_non_quic_multiaddrs_and_bad_ports() {
-    assert_eq!(
-        JoinCommand::parse("join board-7 /ip4/192.0.2.4/tcp/4567"),
-        Err(JoinError::InvalidAddress)
-    );
-    assert_eq!(
-        JoinCommand::parse("join board-7 192.0.2.4:0"),
-        Err(JoinError::InvalidAddress)
-    );
-    assert_eq!(
-        JoinCommand::parse("join board-7 192.0.2.4:65536"),
-        Err(JoinError::InvalidAddress)
-    );
+    for address in [JOIN_TCP, JOIN_ZERO_PORT, JOIN_OVERFLOW_PORT] {
+        assert_eq!(
+            JoinCommand::parse(&format!("join board-7 {address}")),
+            Err(JoinError::InvalidAddress)
+        );
+    }
 }
 
-fn multiaddr(command: &JoinCommand) -> Option<&str> {
-    match command.address()? {
-        JoinAddress::Multiaddr(address) => Some(address.as_str()),
+#[test]
+fn join_rejects_malformed_peer_suffixes_before_network_effects() {
+    for suffix in JOIN_BAD_PEER_SUFFIXES {
+        assert_eq!(
+            JoinCommand::parse(&format!("join board-7 {JOIN_IPV4_QUIC}{suffix}")),
+            Err(JoinError::InvalidAddress),
+            "accepted invalid peer suffix {suffix:?}"
+        );
     }
+}
+
+#[test]
+fn join_rejects_dns_endpoints_unsupported_by_the_transport() {
+    for address in JOIN_DNS_ENDPOINTS {
+        assert_eq!(
+            JoinCommand::parse(&format!("join board-7 {address}")),
+            Err(JoinError::InvalidAddress),
+            "accepted unsupported DNS endpoint {address}"
+        );
+    }
+}
+
+#[test]
+fn join_preserves_a_valid_peer_qualified_quic_multiaddr() {
+    let address = format!("{JOIN_IPV4_QUIC}/p2p/{JOIN_PEER_ID}");
+    let command =
+        JoinCommand::parse(&format!("join board-7 {address}")).expect("valid peer qualifier");
+    assert_eq!(multiaddr(&command), Some(address.as_str()));
 }

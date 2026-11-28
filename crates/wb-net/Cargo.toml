@@ -21,6 +21,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tracing = "0.1"
 
 [[bin]]
 name = "wb-sim"

@@ -4,5 +4,8 @@ pub mod config;
 pub mod envelope;
 pub mod inbox;
 pub mod link;
+pub mod log_capture;
+pub mod provider_store;
 pub mod raw_link;
 pub mod reject_log;
+pub mod rendezvous;
