@@ -210,3 +210,158 @@ async fn reconnect_emits_down_then_up_and_never_replays_old_queue() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn stale_outbound_failure_cannot_expire_live_inbound_recovery() {
+    use crate::support::{
+        config::{MAPPED_IDENTITY, RECONNECT_AT, RECOVERED_CONTACT, RECOVERED_EXPIRY},
+        raw_link::{DialProbe, RawPeer},
+    };
+    use futures::{AsyncReadExt, AsyncWriteExt};
+
+    let mut raw = RawPeer::new().await;
+    let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
+    link.connect(raw.addr).unwrap();
+    let old_stream = raw.connected(&mut link).await;
+    raw.disconnect().await;
+    drop(old_stream);
+    assert_eq!(
+        tokio::time::timeout(LINK_TIMEOUT, link.next_event())
+            .await
+            .unwrap(),
+        LinkEvent::PeerDown(MAPPED_IDENTITY)
+    );
+    raw.shutdown().await;
+    let probe = DialProbe::new(raw.addr).await;
+    link.tick(RECONNECT_AT);
+    probe.attempt(&mut link).await;
+
+    // The same identity recovers inbound from a new port while the old dial is pending.
+    let mut recovered = RawPeer::dialing(link.listen_addr()).await;
+    let mut stream = recovered.connected(&mut link).await;
+    probe.finish_attempt(&mut link).await;
+    link.tick(RECOVERED_CONTACT);
+    let fresh = envelope(vec![]);
+    tokio::time::timeout(LINK_TIMEOUT, async {
+        let send = async {
+            stream
+                .write_all(&crate::support::config::EMPTY_ENVELOPE_PREFIX)
+                .await
+                .unwrap();
+            stream.write_all(&fresh).await.unwrap();
+            stream.flush().await.unwrap();
+        };
+        let ((), event) = tokio::join!(send, link.next_event());
+        assert_eq!(event, LinkEvent::Received(MAPPED_IDENTITY, fresh.clone()));
+    })
+    .await
+    .unwrap();
+    assert_eq!(link.send(MAPPED_IDENTITY, &fresh), Ok(()));
+    link.tick(RECOVERED_EXPIRY);
+    assert_eq!(
+        link.send(MAPPED_IDENTITY, &fresh),
+        Ok(()),
+        "live peer expired after fresh contact"
+    );
+    tokio::time::timeout(LINK_TIMEOUT, async {
+        tokio::select! {
+            event = link.next_event() => panic!("live stream went down: {event:?}"),
+            result = async {
+                let mut prefix = [0; size_of::<u16>()];
+                stream.read_exact(&mut prefix).await.unwrap();
+                let mut bytes = vec![0; usize::from(u16::from_be_bytes(prefix))];
+                stream.read_exact(&mut bytes).await.unwrap();
+                bytes
+            } => assert_eq!(result, fresh),
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn adapter_obeys_capped_backoff_then_recovers_without_replaying_old_queue() {
+    use crate::support::{
+        config::{ADAPTER_RETRIES, AFTER_RECONNECT, DISCARDED, MAPPED_IDENTITY},
+        raw_link::{DialProbe, RawPeer},
+    };
+    use futures::AsyncReadExt;
+    let mut raw = RawPeer::new().await;
+    let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
+    link.connect(raw.addr).unwrap();
+    let stream = raw.connected(&mut link).await;
+    link.send(MAPPED_IDENTITY, &envelope(DISCARDED.to_vec()))
+        .unwrap();
+    raw.disconnect().await;
+    drop(stream);
+    assert_eq!(
+        tokio::time::timeout(LINK_TIMEOUT, link.next_event())
+            .await
+            .unwrap(),
+        LinkEvent::PeerDown(MAPPED_IDENTITY)
+    );
+    raw.shutdown().await;
+    let probe = DialProbe::new(raw.addr).await;
+    for deadline in ADAPTER_RETRIES {
+        link.tick(wb_core::Time(deadline - 1));
+        probe.quiet(&mut link).await;
+        link.tick(wb_core::Time(deadline));
+        probe.attempt(&mut link).await;
+        // Finish the failed QUIC handshake before observing the next injected deadline,
+        // so retransmitted packets cannot be mistaken for a new reconnect attempt.
+        probe.finish_attempt(&mut link).await;
+    }
+    let mut recovered = RawPeer::dialing(link.listen_addr()).await;
+    let mut stream = recovered.connected(&mut link).await;
+    let expected = envelope(AFTER_RECONNECT.to_vec());
+    link.send(MAPPED_IDENTITY, &expected).unwrap();
+    tokio::time::timeout(LINK_TIMEOUT, async {
+        tokio::select! {
+            event = link.next_event() => panic!("unexpected recovery event: {event:?}"),
+            received = async {
+                let mut prefix = [0; size_of::<u16>()];
+                stream.read_exact(&mut prefix).await.unwrap();
+                let mut bytes = vec![0; usize::from(u16::from_be_bytes(prefix))];
+                stream.read_exact(&mut bytes).await.unwrap();
+                bytes
+            } => assert_eq!(received, expected, "old stream's queued envelope was replayed"),
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn adapter_retains_disconnected_peer_before_expiry_then_forgets_without_more_retries() {
+    use crate::support::{
+        config::{AFTER_FORGET, BEFORE_FORGET, FORGET_AT, MAPPED_IDENTITY, RETAINED_RETRY},
+        raw_link::{DialProbe, RawPeer},
+    };
+    let mut raw = RawPeer::new().await;
+    let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
+    link.connect(raw.addr).unwrap();
+    let stream = raw.connected(&mut link).await;
+    raw.disconnect().await;
+    drop(stream);
+    assert_eq!(
+        tokio::time::timeout(LINK_TIMEOUT, link.next_event())
+            .await
+            .unwrap(),
+        LinkEvent::PeerDown(MAPPED_IDENTITY)
+    );
+    raw.shutdown().await;
+    let probe = DialProbe::new(raw.addr).await;
+    link.tick(RETAINED_RETRY);
+    probe.attempt(&mut link).await;
+    probe.finish_attempt(&mut link).await;
+    link.tick(BEFORE_FORGET);
+    probe.quiet(&mut link).await;
+    link.tick(FORGET_AT);
+    probe.quiet(&mut link).await;
+    link.tick(AFTER_FORGET);
+    probe.quiet(&mut link).await;
+    assert_eq!(
+        link.send(MAPPED_IDENTITY, &envelope(vec![])),
+        Err(SendError::Disconnected)
+    );
+}

@@ -262,7 +262,8 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
     pub fn tick(&mut self, now: Time) {
         self.now = self.now.max(now);
         self.inbox.tick(self.now);
-        self.peers.retain(|_, peer| !peer.retry.expired(self.now));
+        self.peers
+            .retain(|_, peer| peer.session.is_some() || !peer.retry.expired(self.now));
         self.reconnect_due();
     }
 
@@ -336,7 +337,10 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
             SwarmEvent::OutgoingConnectionError {
                 peer_id: Some(id), ..
             } => {
-                if let Some(peer) = self.peers.get_mut(&id) {
+                // An older outbound attempt can fail after this identity recovers inbound.
+                if !self.swarm.is_connected(&id)
+                    && let Some(peer) = self.peers.get_mut(&id)
+                {
                     peer.retry.down(self.now);
                 }
             }
