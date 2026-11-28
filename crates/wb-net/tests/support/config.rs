@@ -50,10 +50,6 @@ pub const AFTER_RECONNECT: &[u8] = b"new connection";
 /// Big-endian framing prefix for the seven-byte empty discovery envelope.
 pub const EMPTY_ENVELOPE_PREFIX: [u8; 2] = [0, 7];
 
-/// Completed raw-peer streams waiting for a test to consume them.
-pub const RAW_STREAM_CAPACITY: usize = 1;
-/// Pending raw-peer disconnect commands.
-pub const RAW_COMMAND_CAPACITY: usize = 1;
 /// Observation window while driving real localhost networking without an expected event.
 pub const LINK_QUIET: std::time::Duration = std::time::Duration::from_millis(100);
 /// Longer than the default five-second QUIC handshake timeout, to finish a blackholed dial.
