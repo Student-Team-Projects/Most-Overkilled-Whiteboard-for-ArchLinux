@@ -29,7 +29,9 @@ cleanup() {
   trap - EXIT INT TERM ERR
   for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
   if ((NETNS)); then
-    for i in 0 1 2; do sudo ip netns pids "wb$i" | xargs -r sudo kill 2>/dev/null || true; done
+    if [[ -z ${WB_DEVNET_SUDO:-} ]]; then
+      for i in 0 1 2; do sudo ip netns pids "wb$i" | xargs -r sudo kill 2>/dev/null || true; done
+    fi
     "$D" down >/dev/null 2>&1 || true
   fi
   wait 2>/dev/null || true
@@ -90,7 +92,8 @@ command -v cargo >/dev/null
 check 'build rendezvous probe' timeout 60 cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p wb-net --example link_probe
 ((fail == 0)) || exit 1
 if [[ "$MODE" == devnet ]]; then
-  sudo -v; NETNS=1; "$D" up 3
+  if [[ -z ${WB_DEVNET_SUDO:-} ]]; then sudo -v; fi
+  NETNS=1; "$D" up 3
   IP0=10.77.0.10; IP1=10.77.0.11; IP2=10.77.0.12
 else
   IP0=127.0.0.1; IP1=127.0.0.1; IP2=127.0.0.1
