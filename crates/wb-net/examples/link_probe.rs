@@ -8,6 +8,7 @@ use wb_core::{PeerId, Time};
 use wb_net::{
     Body, Libp2pLink, LinkEvent, Packet, Reason,
     config::MAX_DATAGRAM,
+    join::{JoinAddress, JoinCommand},
     rendezvous::{ProviderKey, SessionCode},
 };
 
@@ -61,7 +62,14 @@ async fn main() -> Result<(), Failure> {
     if command == "rendezvous" {
         return rendezvous_probe(args.collect()).await;
     }
-    let remote = if command == "dial" || command == "raw-oversize" {
+    let remote = if command == "manual" {
+        let code = args.next().ok_or("manual join code required")?;
+        let endpoint = args.next().ok_or("manual join address required")?;
+        let join = JoinCommand::parse(&format!("join {code} {endpoint}"))?;
+        Some(manual_socket(
+            join.address().ok_or("manual join address required")?,
+        )?)
+    } else if command == "dial" || command == "raw-oversize" {
         Some(
             args.next()
                 .ok_or("remote address required")?
@@ -78,6 +86,21 @@ async fn main() -> Result<(), Failure> {
         return raw_oversize(remote.ok_or("remote required")?, listen).await;
     }
     run_link(remote, listen, &action).await
+}
+
+fn manual_socket(address: &JoinAddress) -> Result<SocketAddr, Failure> {
+    let JoinAddress::Multiaddr(address) = address;
+    let parsed = address.as_str().parse::<libp2p::Multiaddr>()?;
+    let mut parts = parsed.iter();
+    let host = match parts.next() {
+        Some(libp2p::multiaddr::Protocol::Ip4(ip)) => std::net::IpAddr::V4(ip),
+        Some(libp2p::multiaddr::Protocol::Ip6(ip)) => std::net::IpAddr::V6(ip),
+        _ => return Err("manual join requires an IP multiaddr".into()),
+    };
+    let Some(libp2p::multiaddr::Protocol::Udp(port)) = parts.next() else {
+        return Err("manual join requires a UDP multiaddr".into());
+    };
+    Ok(SocketAddr::new(host, port))
 }
 
 async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
@@ -248,6 +271,9 @@ impl Scenario {
                     } else if self.ups == 1 {
                         match action {
                             "send-sizes" => send(link, peer, "max", MAX_DATAGRAM)?,
+                            "manual-send" => {
+                                send(link, peer, "manual-request", MALFORMED_GOOD_SIZE)?;
+                            }
                             "send-malformed" => {
                                 link.send(peer, &[0])?;
                                 println!("SENT malformed len=1");
@@ -279,6 +305,9 @@ impl Scenario {
             }
             LinkEvent::Received(peer, bytes) => {
                 println!("Received ms={now} peer={} len={}", peer.0, bytes.len());
+                if action == "manual-echo" {
+                    send(link, peer, "manual-reply", OVERSIZE_GOOD_SIZE)?;
+                }
             }
         }
         Ok(())
