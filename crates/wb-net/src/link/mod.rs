@@ -130,6 +130,7 @@ struct Peer {
     addresses: Vec<Multiaddr>,
     retry: Retry,
     identified: bool,
+    supports_link: bool,
     session: Option<Session>,
 }
 impl Peer {
@@ -138,6 +139,7 @@ impl Peer {
             addresses: Vec::new(),
             retry: Retry::new(),
             identified: false,
+            supports_link: false,
             session: None,
         }
     }
@@ -468,10 +470,6 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 {
                     peer.addresses.push(address);
                 }
-                // A deterministic opener avoids two competing streams after simultaneous dials.
-                if self.swarm.local_peer_id() < &id {
-                    self.start_session(id, None);
-                }
             }
             SwarmEvent::ConnectionClosed {
                 peer_id: id,
@@ -505,10 +503,19 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                         return;
                     }
                     peer.identified = true;
+                    peer.supports_link = info
+                        .protocols
+                        .iter()
+                        .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL));
                     for addr in info.listen_addrs {
                         if !peer.addresses.contains(&addr) {
                             peer.addresses.push(addr.clone());
                         }
+                    }
+                    // A deterministic opener avoids competing streams, but the transport may
+                    // be a Kademlia-only bootstrap that never registered the board protocol.
+                    if peer.supports_link && self.swarm.local_peer_id() < &id {
+                        self.start_session(id, None);
                     }
                     self.announce(id);
                 }
@@ -611,6 +618,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 }
             }
             peer.identified = false;
+            peer.supports_link = false;
             peer.retry.down(self.now);
         }
     }
