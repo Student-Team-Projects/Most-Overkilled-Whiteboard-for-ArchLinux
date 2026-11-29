@@ -50,8 +50,16 @@ check "heal 1 restores ping"           "'$D' heal 1 && '$D' run 0 ping -c1 -W1 1
 check "chaos 2 loss 20% delay 50ms"    "'$D' chaos 2 loss 20% delay 50ms && '$D' status | grep -q 'wb2.*netem'"
 check "down"                           "'$D' down"
 check "down is idempotent"             "'$D' down"
-check "nothing left: no wb* netns"     "! ip netns list | grep -q '^wb'"
-check "nothing left: no wb* links"     "! ip -o link | grep -qE ': wb(br0|v[0-9]+h)'"
+if [[ -n ${WB_DEVNET_SUDO:-} ]]; then
+  read -r -a backend <<< "$WB_DEVNET_SUDO"
+  check "nothing left: no wb* netns or processes" \
+    "! \"\${backend[@]}\" list | grep -Eq '^netns wb'"
+  check "nothing left: no wb* links" \
+    "! \"\${backend[@]}\" list | grep -Eq '^link wb(br0|v)'"
+else
+  check "nothing left: no wb* netns"     "! ip netns list | grep -q '^wb'"
+  check "nothing left: no wb* links"     "! ip -o link | grep -qE ': wb(br0|v[0-9]+h)'"
+fi
 
 echo "---- $pass passed, $fail failed"
 ((fail == 0))

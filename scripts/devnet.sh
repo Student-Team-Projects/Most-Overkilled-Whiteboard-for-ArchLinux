@@ -258,7 +258,7 @@ if [[ -n ${WB_DEVNET_SUDO:-} ]]; then
         [[ $ns =~ ^wb([0-9]|[1-4][0-9])$ ]] || continue
         qdisc=$("${backend[@]}" exec "$ns" -- /usr/bin/tc qdisc show dev eth0)
         printf '%s 10.77.0.%s/24 %s\n' "$ns" "$(( ${ns#wb} + 10 ))" "$qdisc"
-      done < <(ip netns list)
+      done < <("${backend[@]}" list | awk '$1 == "netns" {print $2}')
       ;;
     help) usage ;;
     *) usage >&2; exit 2 ;;
