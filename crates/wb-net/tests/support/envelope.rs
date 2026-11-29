@@ -49,7 +49,8 @@ fn op() -> impl Strategy<Value = Op> {
             })
         });
     let erase = (op_id(), op_id()).prop_map(|(id, target)| Op::Erase { id, target });
-    prop_oneof![add, erase]
+    let add_page = (op_id(), any::<u32>()).prop_map(|(id, count)| Op::AddPage { id, count });
+    prop_oneof![add, erase, add_page]
 }
 
 /// Encoded datagram of a sync message for `board`.
