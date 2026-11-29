@@ -2,6 +2,8 @@
 // Fixture setup failures are test assertions.
 #![allow(clippy::unwrap_used)]
 
+use std::cmp::Ordering;
+
 use futures::{StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use libp2p::{
     Multiaddr, PeerId, StreamProtocol, Swarm, SwarmBuilder,
@@ -40,14 +42,24 @@ pub struct Holder {
     pub provider_responses: usize,
     pub identified: Vec<identify::Info>,
     pub outbound_connections: usize,
+    pub closed_connections: usize,
     noise: noise::Config,
-    incoming: libp2p_stream::IncomingStreams,
+    incoming: Option<libp2p_stream::IncomingStreams>,
     handshakes: FuturesUnordered<BoxFuture<'static, noise::Output<libp2p::Stream>>>,
     wires: Vec<noise::Output<libp2p::Stream>>,
 }
 
 impl Holder {
     pub async fn new() -> Self {
+        Self::with_whiteboard_protocol(true).await
+    }
+
+    /// A DHT bootstrap and record holder that never registers the whiteboard protocol.
+    pub async fn kademlia_only() -> Self {
+        Self::with_whiteboard_protocol(false).await
+    }
+
+    async fn with_whiteboard_protocol(whiteboard: bool) -> Self {
         let key = identity::Keypair::generate_ed25519();
         let peer = key.public().to_peer_id();
         let noise = noise::Config::new(&key).unwrap();
@@ -63,11 +75,13 @@ impl Holder {
             kad,
             streams: libp2p_stream::Behaviour::new(),
         };
-        let incoming = behaviour
-            .streams
-            .new_control()
-            .accept(StreamProtocol::new(LINK_PROTOCOL))
-            .unwrap();
+        let incoming = whiteboard.then(|| {
+            behaviour
+                .streams
+                .new_control()
+                .accept(StreamProtocol::new(LINK_PROTOCOL))
+                .unwrap()
+        });
         let mut swarm = SwarmBuilder::with_existing_identity(key)
             .with_tokio()
             .with_quic()
@@ -94,6 +108,7 @@ impl Holder {
             provider_responses: 0,
             identified: Vec::new(),
             outbound_connections: 0,
+            closed_connections: 0,
             noise,
             incoming,
             handshakes: FuturesUnordered::new(),
@@ -104,7 +119,9 @@ impl Holder {
     pub async fn step(&mut self) {
         let event = tokio::select! {
             event = self.swarm.select_next_some() => event,
-            Some((_, stream)) = self.incoming.next() => {
+            Some((_, stream)) = async {
+                self.incoming.as_mut().unwrap().next().await
+            }, if self.incoming.is_some() => {
                 let noise = self.noise.clone();
                 self.handshakes.push(Box::pin(async move {
                     noise.upgrade_inbound(stream, "/noise").await.unwrap().1
@@ -122,6 +139,7 @@ impl Holder {
                     self.outbound_connections += 1;
                 }
             }
+            SwarmEvent::ConnectionClosed { .. } => self.closed_connections += 1,
             SwarmEvent::Behaviour(BehaviourEvent::Kad(kad::Event::InboundRequest {
                 request,
                 ..
@@ -159,6 +177,22 @@ impl Holder {
                 self.identified.push(info);
             }
             _ => {}
+        }
+    }
+
+    /// Select using libp2p's ordering, not the adapter's hashed public peer ID.
+    /// Rejected candidates are dropped before their bootstrap swarm is polled.
+    pub async fn ordered_participant(&self, code: &SessionCode, ordering: Ordering) -> TestLink {
+        loop {
+            let mut link = participant(self, None).await;
+            let address: Multiaddr = link.listen_multiaddr().parse().unwrap();
+            let Some(Protocol::P2p(peer)) = address.iter().last() else {
+                unreachable!("adapter address is peer-qualified");
+            };
+            if peer.cmp(self.swarm.local_peer_id()) == ordering {
+                link.join_session(code, None).unwrap();
+                return link;
+            }
         }
     }
 
