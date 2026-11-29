@@ -5,5 +5,6 @@ mod conformance;
 mod controller;
 mod eraser;
 mod local_board;
+mod net_thread;
 mod stroke_cache;
 mod support;
