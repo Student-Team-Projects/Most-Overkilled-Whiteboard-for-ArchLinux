@@ -243,6 +243,14 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         if !bootstrap_peers.is_empty() {
             let _ = swarm.behaviour_mut().kad.bootstrap();
         }
+        let mut peers = HashMap::new();
+        for (id, address) in bootstrap_peers {
+            peers
+                .entry(id)
+                .or_insert_with(Peer::new)
+                .addresses
+                .push(address);
+        }
         let (notice_tx, notices) = mpsc::channel(LINK_QUEUE);
         Ok(Self {
             swarm,
@@ -251,7 +259,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
             jobs: FuturesUnordered::new(),
             notices,
             notice_tx,
-            peers: HashMap::new(),
+            peers,
             events: VecDeque::new(),
             inbox: Inbox::new(board),
             now: Time(0),
@@ -488,6 +496,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 if !self.swarm.is_connected(&id)
                     && let Some(peer) = self.peers.get_mut(&id)
                 {
+                    self.swarm.behaviour_mut().dial_gate.block(id);
                     peer.retry.down(self.now);
                 }
             }
