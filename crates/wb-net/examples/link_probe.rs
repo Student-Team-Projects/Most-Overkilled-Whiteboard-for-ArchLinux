@@ -62,21 +62,26 @@ async fn main() -> Result<(), Failure> {
     if command == "rendezvous" {
         return rendezvous_probe(args.collect()).await;
     }
-    let remote = if command == "manual" {
+    let (remote, manual_join) = if command == "manual" {
         let code = args.next().ok_or("manual join code required")?;
         let endpoint = args.next().ok_or("manual join address required")?;
         let join = JoinCommand::parse(&format!("join {code} {endpoint}"))?;
-        Some(manual_socket(
-            join.address().ok_or("manual join address required")?,
-        )?)
+        let address = join
+            .address()
+            .ok_or("manual join address required")?
+            .clone();
+        (None, Some((join.session_code().clone(), address)))
     } else if command == "dial" || command == "raw-oversize" {
-        Some(
-            args.next()
-                .ok_or("remote address required")?
-                .parse::<SocketAddr>()?,
+        (
+            Some(
+                args.next()
+                    .ok_or("remote address required")?
+                    .parse::<SocketAddr>()?,
+            ),
+            None,
         )
     } else if command == "listen" {
-        None
+        (None, None)
     } else {
         return Err("unknown command".into());
     };
@@ -85,22 +90,7 @@ async fn main() -> Result<(), Failure> {
     if command == "raw-oversize" {
         return raw_oversize(remote.ok_or("remote required")?, listen).await;
     }
-    run_link(remote, listen, &action).await
-}
-
-fn manual_socket(address: &JoinAddress) -> Result<SocketAddr, Failure> {
-    let JoinAddress::Multiaddr(address) = address;
-    let parsed = address.as_str().parse::<libp2p::Multiaddr>()?;
-    let mut parts = parsed.iter();
-    let host = match parts.next() {
-        Some(libp2p::multiaddr::Protocol::Ip4(ip)) => std::net::IpAddr::V4(ip),
-        Some(libp2p::multiaddr::Protocol::Ip6(ip)) => std::net::IpAddr::V6(ip),
-        _ => return Err("manual join requires an IP multiaddr".into()),
-    };
-    let Some(libp2p::multiaddr::Protocol::Udp(port)) = parts.next() else {
-        return Err("manual join requires a UDP multiaddr".into());
-    };
-    Ok(SocketAddr::new(host, port))
+    run_link(remote, manual_join, listen, &action).await
 }
 
 async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
@@ -170,9 +160,11 @@ async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
 
 async fn run_link(
     remote: Option<SocketAddr>,
+    manual_join: Option<(SessionCode, JoinAddress)>,
     listen: SocketAddr,
     action: &str,
 ) -> Result<(), Failure> {
+    let dialer = remote.is_some() || manual_join.is_some();
     let mut link = Link::new(config::BOARD, listen).await?;
     println!(
         "LISTEN {} PEER {}",
@@ -181,6 +173,9 @@ async fn run_link(
     );
     if let Some(remote) = remote {
         link.connect(remote)?;
+    }
+    if let Some((code, address)) = manual_join {
+        link.join_session(&code, Some(&address))?;
     }
     let seconds = env::var("WB_PROBE_SECONDS")
         .ok()
@@ -194,7 +189,7 @@ async fn run_link(
     let mut interval = tokio::time::interval(POLL);
     loop {
         tokio::select! {
-            event = link.next_event() => state.event(&mut link, event, remote.is_some(), action)?,
+            event = link.next_event() => state.event(&mut link, event, dialer, action)?,
             _ = interval.tick() => {
                 let now = elapsed_ms();
                 link.tick(Time(now));
