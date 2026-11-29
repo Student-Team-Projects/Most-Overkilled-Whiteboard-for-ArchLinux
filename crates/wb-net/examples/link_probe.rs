@@ -102,11 +102,12 @@ async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
     if role == "bootstrap"
         && let Some(ip) = advertise_ip
     {
-        println!(
-            "BOOTSTRAP_ADDR {}",
-            link.listen_multiaddr()
-                .replace("/ip4/0.0.0.0", &format!("/ip4/{ip}"))
-        );
+        let listen = link.listen_multiaddr();
+        let (_, udp_and_peer) = listen
+            .split_once("/udp/")
+            .ok_or("listener multiaddr is missing UDP address")?;
+        let ip_protocol = if ip.is_ipv4() { "ip4" } else { "ip6" };
+        println!("BOOTSTRAP_ADDR /{ip_protocol}/{ip}/udp/{udp_and_peer}");
     }
     if let (Some(code), Some(ip)) = (&code, advertise_ip) {
         link.confirm_external_address(SocketAddr::new(ip, link.listen_addr().port()))?;
