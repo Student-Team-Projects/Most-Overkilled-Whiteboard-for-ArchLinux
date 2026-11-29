@@ -9,7 +9,7 @@ Board: https://github.com/orgs/Student-Team-Projects/projects/6
 
 | Person | GitHub | Leads | Reviews PRs of |
 |---|---|---|---|
-| Kacper | `poneciak57` | net (envelope, transports, STUN, rendezvous, manual join) | Filip |
+| Kacper | `poneciak57` | net (envelope, Link adapter, rendezvous, manual join) | Filip |
 | Mateusz | `hakiers` | core, pages model, save/load, PDF export, sim; quadtree after the MVP | Kacper |
 | Filip | `fimpro` | GUI — window, tools, page view, start menu + connect modal | Mateusz |
 
@@ -54,8 +54,7 @@ Board rules: `docs/board.md`.
 ## Spikes
 
 `spikes/<name>/` holds prep and learning code: its own Cargo project, **outside the workspace**, not
-checked by CI, merged by PR. It uses stand-in types copied from the shared types in `docs/contracts/README.md` (T08 #32 moves
-them into `wb-core`).
+checked by CI, merged by PR. It uses stand-in copies of the shared types in `wb-core`.
 
 ## CI
 
