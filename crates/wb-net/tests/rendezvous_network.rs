@@ -2,6 +2,8 @@
 // Setup and timeout failures must fail the test immediately.
 #![allow(clippy::unwrap_used)]
 
+use std::cmp::Ordering;
+
 use crate::support::config::{
     INVALID_EXTERNAL_ADDRESSES, KADEMLIA_RETRY_WINDOW, LINK_TIMEOUT, LOCAL_LISTEN,
     OTHER_RENDEZVOUS_CODE, OURS, RECONNECT_AT, RENDEZVOUS_CODE, WILDCARD_LISTEN,
@@ -133,6 +135,52 @@ async fn same_code_connects_via_provider_lookup_after_routing_eviction() {
     assert!(
         keys.iter()
             .all(|key| key.as_ref() == ProviderKey::derive(&code).as_bytes())
+    );
+}
+
+#[tokio::test]
+async fn kademlia_only_bootstrap_discovers_when_adapters_win_stream_ordering() {
+    let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
+    let mut holder = Holder::kademlia_only().await;
+    let mut provider = holder.ordered_participant(&code, Ordering::Less).await;
+    let record = holder.published(&mut provider).await;
+    holder.settle(&mut provider).await;
+    assert_eq!(
+        holder.closed_connections, 0,
+        "bootstrap transport was closed"
+    );
+    holder.evict(&record);
+    let responses_before = holder.provider_responses;
+    let mut consumer = holder.ordered_participant(&code, Ordering::Less).await;
+    holder.connect(&mut provider, &mut consumer).await;
+    assert!(holder.provider_responses > responses_before);
+    assert!(!holder.contains(record.provider));
+    assert_eq!(
+        holder.closed_connections, 0,
+        "bootstrap transport was closed"
+    );
+}
+
+#[tokio::test]
+async fn kademlia_only_bootstrap_discovers_when_adapters_lose_stream_ordering() {
+    let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
+    let mut holder = Holder::kademlia_only().await;
+    let mut provider = holder.ordered_participant(&code, Ordering::Greater).await;
+    let record = holder.published(&mut provider).await;
+    holder.settle(&mut provider).await;
+    assert_eq!(
+        holder.closed_connections, 0,
+        "bootstrap transport was closed"
+    );
+    holder.evict(&record);
+    let responses_before = holder.provider_responses;
+    let mut consumer = holder.ordered_participant(&code, Ordering::Greater).await;
+    holder.connect(&mut provider, &mut consumer).await;
+    assert!(holder.provider_responses > responses_before);
+    assert!(!holder.contains(record.provider));
+    assert_eq!(
+        holder.closed_connections, 0,
+        "bootstrap transport was closed"
     );
 }
 
