@@ -52,10 +52,9 @@ check "down"                           "'$D' down"
 check "down is idempotent"             "'$D' down"
 if [[ -n ${WB_DEVNET_SUDO:-} ]]; then
   read -r -a backend <<< "$WB_DEVNET_SUDO"
-  check "nothing left: no wb* netns or processes" \
-    "! \"\${backend[@]}\" list | grep -Eq '^netns wb'"
-  check "nothing left: no wb* links" \
-    "! \"\${backend[@]}\" list | grep -Eq '^link wb(br0|v)'"
+  # Capture first so a failing `list` fails the check instead of looking empty.
+  check "nothing left: wrapper list is empty (netns, links, nft)" \
+    "out=\$(\"\${backend[@]}\" list) && [[ -z \$out ]]"
 else
   check "nothing left: no wb* netns"     "! ip netns list | grep -q '^wb'"
   check "nothing left: no wb* links"     "! ip -o link | grep -qE ': wb(br0|v[0-9]+h)'"
