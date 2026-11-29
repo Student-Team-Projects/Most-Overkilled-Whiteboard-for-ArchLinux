@@ -34,6 +34,14 @@ cleanup() {
   fi
   wait 2>/dev/null || true
 }
+on_exit() {
+  local status=$?
+  trap - EXIT INT TERM ERR
+  cleanup
+  finish "$status"
+  status=$?
+  exit "$status"
+}
 finish() {
   local status=$1 label
   ((FINALIZED)) && return
@@ -50,15 +58,14 @@ finish() {
     for log in "$LOGS"/*; do [[ -f "$log" ]] && { echo "--- $log"; cat "$log"; }; done
   fi
   printf '\n---- %s passed, %s failed; runtime=%ss; evidence: %s\n' "$pass" "$fail" "$SECONDS" "$LOGS"
-  ((fail == 0)) || status=1
+  ((fail == 0 || status != 0)) || status=1
   return "$status"
 }
-trap cleanup EXIT
+trap on_exit EXIT
 trap 'exit 130' INT
 trap 'echo "FAIL wall-clock budget exceeded" >&2; exit 1' TERM
 trap 'status=$?; trap - ERR; echo "FAIL unexpected command error at line $LINENO (status $status)" >&2; exit "$status"' ERR
 (sleep 170; kill -TERM "$SELF") & PIDS+=("$!")
-trap 'status=$?; finish "$status"; exit $?' EXIT
 mark() { completed+=("|$1|"); }
 check() {
   local label=$1; shift
