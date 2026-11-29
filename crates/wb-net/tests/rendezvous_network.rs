@@ -75,6 +75,36 @@ async fn kademlia_manual_peer_waits_for_link_retry_tick() {
 }
 
 #[tokio::test]
+async fn initial_bootstrap_dial_failure_is_retried() {
+    use crate::support::{
+        config::{IDENTITY_SEED, RECONNECT_AT},
+        raw_link::DialProbe,
+    };
+
+    let key = libp2p::identity::Keypair::ed25519_from_bytes(IDENTITY_SEED).unwrap();
+    let peer = key.public().to_peer_id();
+    let socket = std::net::UdpSocket::bind(LOCAL_LISTEN).unwrap();
+    let addr = socket.local_addr().unwrap();
+    drop(socket);
+    let probe = DialProbe::new(addr).await;
+    let seed = format!("/ip4/127.0.0.1/udp/{}/quic-v1/p2p/{peer}", addr.port());
+    let mut adapter = TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, &[seed])
+        .await
+        .unwrap();
+
+    probe.attempt(&mut adapter).await;
+    probe.finish_attempt(&mut adapter).await;
+    probe.quiet(&mut adapter).await;
+    adapter.tick(RECONNECT_AT);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        probe.attempt(&mut adapter),
+    )
+    .await
+    .expect("Link did not retry the failed initial bootstrap dial");
+}
+
+#[tokio::test]
 async fn same_code_discovers_through_a_production_bootstrap() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let mut bootstrap = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
