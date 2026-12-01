@@ -55,3 +55,12 @@ fn reconnect_resets_backoff_and_live_peer_never_expires() {
     assert!(retry.due(RESET_FIRST));
     assert!(!retry.expired(DOWN));
 }
+
+// R2 private-item exception: verifies the adapter submits the public provider-key bytes unchanged.
+#[test]
+fn kademlia_record_key_is_the_rendezvous_provider_hash() {
+    let code = crate::rendezvous::SessionCode::new("abc").unwrap();
+    let provider = crate::rendezvous::ProviderKey::derive(&code);
+    let record_key = super::dht_key(&provider);
+    assert_eq!(record_key.as_ref(), provider.as_bytes());
+}
