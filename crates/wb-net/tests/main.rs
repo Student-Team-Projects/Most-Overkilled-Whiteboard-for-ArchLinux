@@ -2,5 +2,6 @@
 
 mod envelope;
 mod inbox;
+mod link;
 mod reject_log;
 mod support;
