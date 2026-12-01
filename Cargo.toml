@@ -20,13 +20,13 @@ serde = { version = "1", default-features = false, features = ["derive", "alloc"
 postcard = { version = "1", features = ["alloc"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 thiserror = "2"
+sha2 = "0.10"
 log = "0.4"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 # 0.57.1 pins wasm-bindgen-futures below eframe's required js-sys version.
-libp2p = { version = "=0.56.0", default-features = false, features = ["tokio", "quic", "noise", "identify", "macros", "ed25519"] }
+libp2p = { version = "=0.56.0", default-features = false, features = ["tokio", "quic", "noise", "identify", "kad", "macros", "ed25519"] }
 libp2p-stream = "=0.4.0-alpha"
 futures = "0.3"
-sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 
 [workspace.lints.rust]
