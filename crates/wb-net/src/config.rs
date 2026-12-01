@@ -13,3 +13,18 @@ pub const MAX_DATAGRAM: usize = 1200;
 
 /// A reason gets at most one log line about dropped datagrams per this many milliseconds.
 pub const REJECT_LOG_EVERY_MS: u64 = 10_000;
+
+/// The sole whiteboard stream protocol; its payload begins with a Noise XX handshake.
+pub const LINK_PROTOCOL: &str = "/whiteboard/link/1";
+/// Protocol version advertised by identify.
+pub const LINK_IDENTIFY: &str = "/whiteboard/1";
+/// Maximum locally queued messages per peer and pending received frames.
+pub const LINK_QUEUE: usize = 32;
+/// First reconnect delay, in injected milliseconds.
+pub const RECONNECT_MIN_MS: u64 = 1_000;
+/// Reconnect delay ceiling, in injected milliseconds.
+pub const RECONNECT_MAX_MS: u64 = 30_000;
+/// Forget a disconnected peer after this many injected milliseconds.
+pub const PEER_FORGET_MS: u64 = 120_000;
+/// Maximum time to negotiate a whiteboard stream and authenticate Noise.
+pub const LINK_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
