@@ -5,4 +5,5 @@ mod inbox;
 mod link;
 mod reject_log;
 mod rendezvous;
+mod rendezvous_network;
 mod support;

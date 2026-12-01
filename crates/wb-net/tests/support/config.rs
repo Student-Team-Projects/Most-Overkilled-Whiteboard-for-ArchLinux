@@ -90,5 +90,29 @@ pub const JOIN_DNS_ENDPOINTS: [&str; 4] = [
     "/dns6/localhost/udp/4567/quic-v1",
     "/dnsaddr/localhost/udp/4567/quic-v1",
 ];
+/// Allow immediate provider publication/lookup queries to finish before a late join.
+pub const RENDEZVOUS_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+/// Bounded observation window for real-network negative rendezvous cases.
+pub const RENDEZVOUS_QUIET: std::time::Duration = std::time::Duration::from_secs(1);
+/// Session values used to distinguish equal-key and different-key lookups.
+pub const RENDEZVOUS_CODE: &str = "test-secret-session-71";
+pub const OTHER_RENDEZVOUS_CODE: &str = "other-secret-session-71";
 /// Syntactically valid Ed25519 peer identity; no running peer is required for parser tests.
 pub const JOIN_PEER_ID: &str = "12D3KooWGgcugpCMwtNVsxfqeKgC7LUG4RXfC763xHCB6MidCQnb";
+/// Endpoints that cannot be explicitly advertised as dialable unicast addresses.
+pub const INVALID_EXTERNAL_ADDRESSES: [&str; 7] = [
+    "0.0.0.0:4567",
+    "[::]:4567",
+    "127.0.0.1:0",
+    "224.0.0.1:4567",
+    "[ff02::1]:4567",
+    "255.255.255.255:4567",
+    "[fe80::1%3]:4567",
+];
+/// A wildcard bind must not count as an externally reachable address.
+pub const WILDCARD_LISTEN: std::net::SocketAddr =
+    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
+/// Initial tracing span identity for the test subscriber.
+pub const INITIAL_TRACE_SPAN: u64 = 1;
+/// Covers Kademlia's 500 ms bootstrap throttle, before Link's first one-second retry.
+pub const KADEMLIA_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_millis(900);
