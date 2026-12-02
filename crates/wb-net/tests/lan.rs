@@ -1,14 +1,8 @@
 //! Choosing the address a LAN peer dials.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use wb_net::lan::pick_local_ip;
 
-use wb_app::lan::pick_local_ip;
-
-const WIFI: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 83, 209));
-const DOCKER: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 17, 0, 1));
-const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
-const LINK_LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::new(169, 254, 3, 4));
-const IPV6: IpAddr = IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1));
+use crate::support::config::{DOCKER, IPV6, LINK_LOCAL, LOOPBACK, WIFI};
 
 #[test]
 fn the_default_route_interface_wins_over_the_others() {

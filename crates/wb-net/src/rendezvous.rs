@@ -2,6 +2,7 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use wb_core::BoardId;
 
 const PROVIDER_KEY_DOMAIN: &[u8] = b"wb-rendezvous-v1";
 
@@ -24,6 +25,16 @@ impl SessionCode {
             return Err(SessionCodeError);
         }
         Ok(Self(value))
+    }
+
+    /// The board every peer using this code shares: the first eight bytes of the code's
+    /// `ProviderKey`. A joiner knows only the code, and the link drops envelopes for any other
+    /// board.
+    ///
+    /// See also ADR 0016 (amended), ADR 0032.
+    #[must_use]
+    pub fn board_id(&self) -> BoardId {
+        BoardId::from_digest(ProviderKey::derive(self).as_bytes())
     }
 
     /// Returns the code text for the protocol operation that needs it.

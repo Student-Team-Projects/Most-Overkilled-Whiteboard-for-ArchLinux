@@ -6,12 +6,6 @@ use wb_core::Rgba;
 /// Where the network thread listens: every interface, on a port the OS picks (ADR 0032 §9).
 pub const NET_LISTEN_ADDRESS: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
-/// An address in TEST-NET-1 (RFC 5737), never routed to a real host. A UDP socket connected to it
-/// shows which local address the machine would send from; no packet leaves.
-pub const ROUTE_PROBE: std::net::SocketAddr = std::net::SocketAddr::new(
-    std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)),
-    9,
-);
 
 /// What `--logs` prints when `RUST_LOG` is not set: info level and up, our net thread at debug,
 /// without the graphics backend's start-up probing (wgpu reports every missing Vulkan driver as

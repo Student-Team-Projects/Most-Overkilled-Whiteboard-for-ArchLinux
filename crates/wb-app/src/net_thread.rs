@@ -15,9 +15,8 @@ use tokio::{
     sync::{mpsc as tokio_mpsc, oneshot},
 };
 use wb_core::{BoardId, Op, PeerId, Time};
-use wb_net::{Libp2pLink, LinkEvent, SendError, join::JoinCommand};
+use wb_net::{Libp2pLink, LinkEvent, SendError, board_sync::BoardSync, join::JoinCommand};
 
-use crate::board_sync::BoardSync;
 use crate::config::{NET_COMMAND_QUEUE, NET_TICK_INTERVAL};
 
 type Link = Libp2pLink<Vec<u8>, Vec<u8>>;

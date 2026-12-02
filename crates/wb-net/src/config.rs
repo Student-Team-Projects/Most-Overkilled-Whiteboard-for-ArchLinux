@@ -28,3 +28,10 @@ pub const RECONNECT_MAX_MS: u64 = 30_000;
 pub const PEER_FORGET_MS: u64 = 120_000;
 /// Maximum time to negotiate a whiteboard stream and authenticate Noise.
 pub const LINK_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// An address in TEST-NET-1 (RFC 5737), never routed to a real host. A UDP socket connected to it
+/// shows which local address the machine would send from; no packet leaves.
+pub const ROUTE_PROBE: std::net::SocketAddr = std::net::SocketAddr::new(
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)),
+    9,
+);

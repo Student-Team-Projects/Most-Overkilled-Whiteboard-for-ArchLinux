@@ -2,7 +2,6 @@
 
 use std::time::Instant;
 
-use wb_app::board_sync::BoardSync;
 use wb_app::net_thread::{NetCommand, NetEvent, NetThread};
 use wb_core::{Board, Op, TombstoneBoard};
 use wb_net::join::JoinCommand;
@@ -30,7 +29,7 @@ fn page_op(board: &mut TombstoneBoard, author: wb_core::PeerId, count: u32) -> O
 #[test]
 fn a_joiner_gets_earlier_ops_and_both_sides_get_new_ones() -> Result<(), Box<dyn std::error::Error>>
 {
-    let board = BoardSync::board_id_for(&SessionCode::new(SYNC_CODE)?);
+    let board = SessionCode::new(SYNC_CODE)?.board_id();
     let mut alice = NetThread::start_for_board(board, NET_LISTEN, || {})?;
     let mut bob = NetThread::start_for_board(board, NET_LISTEN, || {})?;
     let alice_address = wait_for(&alice, |event| match event {
@@ -75,7 +74,7 @@ fn a_joiner_gets_earlier_ops_and_both_sides_get_new_ones() -> Result<(), Box<dyn
 
 #[test]
 fn both_sides_report_the_peer_count() -> Result<(), Box<dyn std::error::Error>> {
-    let board = BoardSync::board_id_for(&SessionCode::new(SYNC_CODE)?);
+    let board = SessionCode::new(SYNC_CODE)?.board_id();
     let alice = NetThread::start_for_board(board, NET_LISTEN, || {})?;
     let mut bob = NetThread::start_for_board(board, NET_LISTEN, || {})?;
     let alice_address = wait_for(&alice, |event| match event {
@@ -94,7 +93,7 @@ fn both_sides_report_the_peer_count() -> Result<(), Box<dyn std::error::Error>> 
 
 #[test]
 fn joining_by_code_alone_reports_why_it_cannot_start() -> Result<(), Box<dyn std::error::Error>> {
-    let board = BoardSync::board_id_for(&SessionCode::new(SYNC_CODE)?);
+    let board = SessionCode::new(SYNC_CODE)?.board_id();
     let mut bob = NetThread::start_for_board(board, NET_LISTEN, || {})?;
     bob.send(NetCommand::Join(JoinCommand::parse(&format!(
         "join {SYNC_CODE}"

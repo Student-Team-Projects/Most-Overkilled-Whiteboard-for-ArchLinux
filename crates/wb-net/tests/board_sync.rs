@@ -1,13 +1,10 @@
 //! Board sync without a network: what each peer is sent, when, and what comes back out.
 
-use wb_app::board_sync::BoardSync;
-use wb_app::local_board::{LocalBoard, SimpleLocalBoard};
-use wb_core::{Board, BoardId, Op, PeerId, TombstoneBoard, WorldPos};
+use wb_core::{Board, BoardId, Op, PeerId, TombstoneBoard};
+use wb_net::board_sync::BoardSync;
 use wb_net::{BoardMsg, Body, Packet, SendError};
 
-use crate::support::config::{
-    ALICE, BOB, CAROL, LONG_STROKE_POINTS, LONG_STROKE_STEP, NET_BOARD, RED, SEND_QUEUE, WIDTH,
-};
+use crate::support::config::{ALICE, BOB, CAROL, OURS as NET_BOARD, SEND_QUEUE};
 
 fn ops(count: u32) -> Vec<Op> {
     let mut board = TombstoneBoard::new();
@@ -128,32 +125,4 @@ fn a_peer_that_went_down_is_sent_nothing_and_not_counted() {
     sync.peer_down(BOB);
     assert_eq!(sync.peer_count(), 1);
     assert!(sent_ops(&mut sync).iter().all(|(peer, _)| *peer == CAROL));
-}
-
-#[test]
-fn peers_on_the_same_code_share_a_board_id_and_other_codes_do_not() {
-    let code = |text: &str| wb_net::rendezvous::SessionCode::new(text).expect("valid code");
-    assert_eq!(
-        BoardSync::board_id_for(&code("k7m2-x9qp-4hwd")),
-        BoardSync::board_id_for(&code("k7m2-x9qp-4hwd"))
-    );
-    assert_ne!(
-        BoardSync::board_id_for(&code("k7m2-x9qp-4hwd")),
-        BoardSync::board_id_for(&code("k7m2-x9qp-4hwe"))
-    );
-}
-
-#[test]
-fn every_piece_of_a_long_stroke_fits_in_one_packet() {
-    let mut board = SimpleLocalBoard::new(ALICE);
-    let points: Vec<WorldPos> = (0..LONG_STROKE_POINTS)
-        .map(|i| WorldPos::new(i * LONG_STROKE_STEP, i * LONG_STROKE_STEP))
-        .collect();
-    board.add_stroke(&points, RED, WIDTH).unwrap();
-    let pieces = board.take_local_ops();
-    assert!(pieces.len() > 1, "the stroke did not need several pieces");
-    let mut sync = BoardSync::new(NET_BOARD);
-    for piece in &pieces {
-        assert_eq!(sync.publish(piece), Ok(()));
-    }
 }

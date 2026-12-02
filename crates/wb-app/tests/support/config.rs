@@ -103,10 +103,6 @@ pub const JOIN_MULTIADDR: &str = "/ip6/::1/udp/4001/quic-v1";
 pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
 /// A remote peer.
 pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
-/// Another remote peer.
-pub const CAROL: wb_core::PeerId = wb_core::PeerId(3);
-/// Packets a test send queue takes before it reports full.
-pub const SEND_QUEUE: usize = 4;
 /// Session code of the localhost sync tests.
 pub const SYNC_CODE: &str = "test-sync-code";
 /// Longest wait for a QUIC connection and an op to cross it on localhost.

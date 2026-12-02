@@ -33,3 +33,12 @@ fn postcard_round_trip() -> Result<(), postcard::Error> {
     assert_eq!(decoded, original);
     Ok(())
 }
+
+#[test]
+fn a_board_id_from_a_digest_is_its_first_eight_bytes() {
+    let digest: [u8; 32] = std::array::from_fn(|i| u8::try_from(i).unwrap_or(u8::MAX));
+    assert_eq!(
+        BoardId::from_digest(&digest),
+        BoardId([0, 1, 2, 3, 4, 5, 6, 7])
+    );
+}

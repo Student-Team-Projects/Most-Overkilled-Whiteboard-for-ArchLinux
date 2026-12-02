@@ -7,7 +7,6 @@ use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
 
 use tracing_subscriber::EnvFilter;
-use wb_app::board_sync::BoardSync;
 use wb_app::config::{
     DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, TOOLBAR_WIDTH_PX,
     TOOLTIP_DELAY_SECONDS,
@@ -67,7 +66,7 @@ impl BoardScreen {
     /// Opens the board and starts its network thread, which repaints `ui` on every event. A
     /// join starts right away.
     fn new(session: StartChoice, ui: egui::Context) -> Self {
-        let board = BoardSync::board_id_for(session.session_code());
+        let board = session.session_code().board_id();
         let started =
             NetThread::start_for_board(board, NET_LISTEN_ADDRESS, move || ui.request_repaint());
         let me = started
@@ -99,7 +98,7 @@ impl BoardScreen {
             match event {
                 NetEvent::Listening(listening) => {
                     self.address =
-                        wb_app::lan::local_ip().map(|ip| SocketAddr::new(ip, listening.port()));
+                        wb_net::lan::local_ip().map(|ip| SocketAddr::new(ip, listening.port()));
                     if self.address.is_none() {
                         self.problem = Some("no local network address found".to_owned());
                     }

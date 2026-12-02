@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use wb_core::{BoardId, Op, OpId, PeerId};
-use wb_net::rendezvous::{ProviderKey, SessionCode};
-use wb_net::{BoardMsg, Body, EncodeError, Packet, SendError};
+
+use crate::{BoardMsg, Body, EncodeError, Packet, SendError};
 
 type BoardPacket = Packet<Vec<u8>, Vec<u8>>;
 
@@ -37,16 +37,6 @@ impl BoardSync {
             log: Vec::new(),
             unsent: BTreeMap::new(),
         }
-    }
-
-    /// The board every peer using `code` agrees on: the first eight bytes of the code's
-    /// rendezvous key (`ProviderKey::derive`). A joiner knows only the code, and the link drops
-    /// packets for any other board.
-    #[must_use]
-    pub fn board_id_for(code: &SessionCode) -> BoardId {
-        let mut id = [0; 8];
-        id.copy_from_slice(&ProviderKey::derive(code).as_bytes()[..8]);
-        BoardId(id)
     }
 
     /// Queues `op`, made on this peer, for every connected peer. An op already seen is ignored.
