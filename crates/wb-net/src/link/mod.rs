@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 use wb_core::{BoardId, PeerId, Time};
 
 use crate::{
-    Inbox, Reason,
+    Inbox, InboxOperations, Reason,
     config::{LINK_IDENTIFY, LINK_PROTOCOL, LINK_QUEUE, MAX_DATAGRAM},
     join::JoinAddress,
     rendezvous::{ProviderKey, SessionCode},
@@ -399,7 +399,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
 
     /// How many incoming envelopes were rejected for this T26 reason during this run.
     #[must_use]
-    pub const fn dropped(&self, reason: Reason) -> u64 {
+    pub fn dropped(&self, reason: Reason) -> u64 {
         self.inbox.dropped(reason)
     }
 
