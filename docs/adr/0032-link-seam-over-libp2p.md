@@ -41,7 +41,8 @@ Status: accepted · 2026-11-16 · amends ADR 0003, 0004, 0006, 0019, 0021, 0025,
      cadence and `RejectLog::tick`. Tokio supplies `now` to the sans-IO core; the core never
      awaits, preserving deterministic simulation. GUI and net thread use bounded
      `tokio::sync::mpsc` channels in both directions. The UI uses `try_send` and never blocks; a
-     full channel means drop and log. It uses `try_recv` each frame. Net events wake the UI with
+     full channel means board operations wait in a bounded outbox and are retried until the net
+     thread accepts them (ADR 0033). It uses `try_recv` each frame. Net events wake the UI with
      egui `request_repaint`.
   11. **M1 network done:** two peers on different networks draw together using a session code,
       directly or through the homelab relay; manual LAN join works; links use Noise encryption;
@@ -54,3 +55,6 @@ Status: accepted · 2026-11-16 · amends ADR 0003, 0004, 0006, 0019, 0021, 0025,
 ## Open
 
 - Session-code admission is not cryptographic authorization; anyone who knows the code can join.
+
+Amended by ADR 0033 (2026-12-01): a full UI→net channel queues board operations in a bounded
+outbox for retry until net-thread acceptance.
