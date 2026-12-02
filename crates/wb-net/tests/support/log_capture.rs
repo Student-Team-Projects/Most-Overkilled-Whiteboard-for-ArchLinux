@@ -33,6 +33,8 @@ impl log::Log for CaptureLogger {
     fn flush(&self) {}
 }
 
+/// Installs the process-global logger once, enables trace-level logging, and clears captured logs.
+/// Panics if another logger was installed before this test fixture.
 pub fn capture_logs() {
     LOGGER_INIT.call_once(|| {
         assert!(
@@ -44,17 +46,23 @@ pub fn capture_logs() {
     LOGS.lock().unwrap().clear();
 }
 
+/// Returns all application log messages captured since the last call to [`capture_logs`].
 pub fn logs() -> String {
     LOGS.lock().unwrap().join("\n")
 }
 
 #[derive(Clone)]
+/// Process-global tracing capture shared by every call to [`TraceCapture::install`].
+/// Installing it sets the process-wide default subscriber and panics if one is already set;
+/// later calls reuse it and retain records accumulated by earlier calls.
 pub struct TraceCapture {
     records: Arc<Mutex<Vec<String>>>,
     next_span: Arc<AtomicU64>,
 }
 
 impl TraceCapture {
+    /// Installs or returns the process-global subscriber without clearing prior records.
+    /// Panics if another global subscriber was installed first.
     pub fn install() -> Self {
         TRACES
             .get_or_init(|| {
@@ -68,6 +76,7 @@ impl TraceCapture {
             .clone()
     }
 
+    /// Returns tracing records accumulated since the global subscriber was first installed.
     pub fn text(&self) -> String {
         self.records.lock().unwrap().join("\n")
     }
