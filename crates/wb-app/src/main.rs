@@ -141,11 +141,13 @@ impl BoardScreen {
     }
 }
 
-/// `listening` with a wildcard IP replaced by this machine's address on the network it routes
-/// through, so a peer on the same LAN can dial it; loopback when there is no route. Connecting a
-/// UDP socket only picks the interface; nothing is sent.
+/// `listening` with a wildcard or loopback IP replaced by this machine's address on the network it
+/// routes through, so a peer on the same LAN can dial it; loopback when there is no route. On a
+/// wildcard listener the link reports the first interface's address, often loopback, but the
+/// port is the same on every interface. Connecting a UDP socket only picks the interface; nothing
+/// is sent.
 fn reachable_on_lan(listening: SocketAddr) -> SocketAddr {
-    if !listening.ip().is_unspecified() {
+    if !(listening.ip().is_unspecified() || listening.ip().is_loopback()) {
         return listening;
     }
     let ip = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
