@@ -1,31 +1,29 @@
 # Architecture
 
-The structure we build once and keep: crates, seams, and what each seam starts as and grows into.
-Intent → `docs/README.md` · decisions → `docs/adr/` · words → `GLOSSARY.md` ·
-what each seam must do → `docs/contracts/` · diagrams of complex topics → `docs/design/`.
+Crates, seams, and runtime structure. Intent → `docs/README.md` · decisions → `docs/adr/` · words →
+`GLOSSARY.md` · contracts → `docs/contracts/` · complex flows → `docs/design/`.
 
-## Overview in diagrams
-
-Crates and who may depend on whom (arrow = "depends on"; `wb-core` knows no IO, egui or sockets):
+## Crates and dependencies
 
 ```mermaid
 flowchart TD
-    app["wb-app (binary)"]
-    net["wb-net"]
-    core["wb-core"]
-    eframe(["eframe"])
-    egui(["egui"])
-    app --> net
-    app --> core
-    app --> eframe
-    app --> egui
+    app["wb-app"] --> net["wb-net"]
+    app --> core["wb-core"]
     net --> core
+    app --> gui["eframe / egui"]
 ```
 
-Seams on the local side — layer 0 is the oracle, the arrow is the later fast impl (milestone):
+`wb-core` knows no IO, GUI, or sockets. `wb-net` owns the sans-IO protocol and its libp2p adapter.
+
+## Network seams
 
 ```mermaid
 flowchart LR
+    link["Link: libp2p adapter + Sim · M1"]
+    disc["Discovery: AutoNAT · Kademlia · Circuit Relay v2 · DCUtR"]
+    bc["Broadcast: SendToAll · M1"] -->|later| gossip["Gossip"]
+    ae["AntiEntropy: FullSet · M2"] -->|later| vv["VersionVector"]
+    link --> disc
     si0["SpatialIndex: LinearIndex · M0"] -->|M4| si1["QuadTree"]
     sc0["StrokeCache: DecodeAll · M0"] -->|M4| sc1["ChunkWorkingSet"]
     sr0["StrokeRenderer: Naive · M0"] -->|M4| sr1["ChunkMesh → ChunkTexture"]
@@ -34,56 +32,50 @@ flowchart LR
     cam0 -->|M1| cam2["infinite canvas"]
 ```
 
-Seams on the network side:
+`Link` sends protocol messages up to 1200 B. Its stream uses a u16 big-endian length prefix outside
+the cap; the envelope is the capped unit. Oversize length resets that stream; a malformed envelope
+within the cap is counted and dropped while the stream stays open. `PeerId(u64)` is the first eight
+bytes, big-endian, of SHA-256(libp2p `PeerId` bytes) for this run.
+
+Connect order: direct dial; if AutoNAT says private, reserve Circuit Relay v2; attempt DCUtR; remain
+on relay if that attempt fails. Homelab bootstrap/relay addresses live only in a user TOML config file in the user config
+directory (for example, `bootstrap = ["<multiaddr>"]`); they are never committed to the repo. The
+devnet supplies its own config file. With no user config file, Amino bootstrap and manual join
+remain available, but relay does not. Manual join accepts `join <code> [ip:port | multiaddr]`; `ip:port` maps to
+`/ip4/<ip>/udp/<port>/quic-v1`.
+
+## Runtime and simulation
 
 ```mermaid
 flowchart LR
-    tr["Transport: Udp + Sim · M1"]
-    di0["Discovery: candidates + STUN punching · M1 · DHT feeds candidates from the driver"] -->|M4| di1["LAN / virtual network"]
-    br0["Broadcast: SendToAll · M1"] -->|M4| br1["Gossip"]
-    ae0["AntiEntropy: FullSet · M2"] -->|later| ae1["VersionVector"]
+    subgraph process["wb-app"]
+        ui["GUI thread"] <-->|"channels"| netthread["net thread · Tokio current_thread"]
+        netthread --> swarm["libp2p swarm"]
+        netthread --> core["sans-IO protocol: Discovery · Broadcast · AntiEntropy"]
+        swarm -->|"PeerUp / PeerDown and messages"| core
+    end
+    sim["wb-sim"] --> simcore["same sans-IO protocol"]
+    simcore <--> chaos["Sim Link: loss · duplication · reordering · partitions"]
 ```
 
-Runtime (ADR 0004): main and net threads in the app, plus the DHT threads (ADR 0025); the simulator drives the same sans-IO protocol code:
+GUI and net thread use bounded `tokio::sync::mpsc` channels in both directions. The UI never
+blocks: board operations wait in a bounded outbox and are retried until the net thread accepts
+them; G21 (#21) sets the outbox limit. The UI calls `try_recv` each frame.
+Net events wake the UI with egui `request_repaint`. Tokio owns the swarm and drives timers,
+`AntiEntropy` cadence, and `RejectLog::tick`. It supplies
+`now` to the core; the core never awaits. The GUI remains on its own thread. Simulation exercises
+the same protocol deterministically; the real adapter is integrated in the ADR 0017 devnet for
+direct, DCUtR, and relay paths.
 
-```mermaid
-flowchart LR
-    subgraph appproc["wb-app process"]
-        subgraph mainth["main thread"]
-            ui["egui UI + tools"] --> board["Board replica"]
-            board --> rend["StrokeRenderer"]
-        end
-        subgraph netth["net thread"]
-            drv["driver: Time + datagrams"] --> proto["sans-IO protocol: Discovery · Broadcast · AntiEntropy"]
-        end
-        mainth -->|"channel: local ops, commands"| netth
-        netth -->|"channel: remote ops, events + repaint"| mainth
-        drv <-->|"Transport: Udp"| udp[("UDP")]
-        dht["DHT threads: mainline"] -->|"channel: candidates"| drv
-    end
-    subgraph simproc["wb-sim binary (wb-net)"]
-        sdrv["sim driver: simulated Time"] --> sproto["same sans-IO protocol"]
-        sdrv <-->|"Transport: Sim, seeded chaos"| chaos[("loss · latency · partitions")]
-    end
-```
-
-Channel details (bounded or not, crate) are open in G21. The app net thread uses a blocking UDP
-socket with timers.
-
-## Layering rule
-
-Every performance idea lives behind a **seam** (a trait). Layer 0 is the simplest correct impl and
-stays forever as the **oracle**: the fast impl must pass the same test suite and agree with the
-oracle on random inputs, and must show a benchmark win, before it replaces layer 0 as the default.
-
-## Crates (Cargo workspace, `crates/<name>`)
+## Crates
 
 | Crate | Contents | Depends on |
 |---|---|---|
-| `wb-core` | geometry, `Stroke`, `StrokeId`, `Board` CRDT state + `merge`, ops, pages, `StrokeCodec` + postcard format, `SpatialIndex` seam | serde, postcard, thiserror, xxhash-rust |
-| `wb-net` | sans-IO protocol, `Transport` seam + UDP/Sim drivers, discovery, broadcast, anti-entropy, deterministic sim module and `wb-sim` binary | core |
-| `wb-app` | the binary: eframe window, tools, menu + connect modal, threads, save/load, join flow, `Camera`, `StrokeRenderer` + `StrokeCache`, chunks, PDF export | core, net, eframe/egui |
+| `wb-core` | geometry, board state, ops, pages, codec and spatial index seams | serde, postcard, thiserror, xxhash-rust |
+| `wb-net` | sans-IO protocol, `Link` and libp2p adapter, discovery, broadcast, anti-entropy, deterministic `Sim`, `wb-sim` | core, libp2p |
+| `wb-app` | GUI, tools, threads, save/load, join flow, rendering, PDF export | core, net, eframe/egui |
 
+Local performance seams and their oracle/fast implementations remain listed in `docs/contracts/`.
 Rule: `wb-core` knows nothing about IO, egui or sockets; sockets and threads live only in `wb-net` drivers and `wb-app`.
 
 ## Seams
@@ -95,8 +87,8 @@ Rule: `wb-core` knows nothing about IO, egui or sockets; sockets and threads liv
 | `StrokeCache` | `DecodeAll`: unpack once on arrival, keep all | `ChunkWorkingSet`: resident chunks + margin, byte budget |
 | `Camera` | `AffineCamera`: affine matrix (pan + zoom) from day 1 | page stack (`PageStackController`, M0); infinite canvas (M1, ADR 0029) |
 | `StrokeCodec` | origin + plain `i32` offsets via postcard | point reduction → delta → bit packing |
-| `Transport` | real UDP socket · `SimTransport` (seeded loss/latency/partition) | — |
-| `Discovery` | candidates (manual ip:port; DHT from the driver) + STUN punching (M1) | LAN / virtual network (M4) |
+| `Link` | libp2p adapter · `Sim` (seeded loss/duplication/reordering/partitions) | — |
+| `Discovery` | AutoNAT, Kademlia rendezvous, Circuit Relay v2, DCUtR; manual join | LAN / virtual network (M4) |
 | `Broadcast` | send to every known peer | gossip (fanout k) |
 | `AntiEntropy` | exchange full id sets | compact digests (version vectors / hashes) |
 
