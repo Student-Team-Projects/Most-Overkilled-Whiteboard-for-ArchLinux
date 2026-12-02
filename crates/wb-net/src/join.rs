@@ -45,7 +45,9 @@ pub enum JoinAddress {
 impl JoinAddress {
     /// Parses an IP socket address or IP/UDP/QUIC v1 multiaddr.
     ///
-    /// Socket addresses are normalized to a QUIC multiaddr.
+    /// Socket addresses such as `192.0.2.1:4001` or `[2001:db8::1]:4001` are
+    /// normalized to QUIC multiaddrs such as `/ip4/192.0.2.1/udp/4001/quic-v1`.
+    /// Multiaddrs may also include a valid peer ID after `/p2p/`.
     ///
     /// # Errors
     ///
@@ -72,10 +74,10 @@ impl JoinAddress {
             (ip, parse_port(port)?)
         };
         let multiaddr = match host {
-            IpAddr::V4(ip) => format!("/ip4/{ip}/udp/{port}/quic-v1"),
-            IpAddr::V6(ip) => format!("/ip6/{ip}/udp/{port}/quic-v1"),
+            IpAddr::V4(ip) => QuicMultiaddr(format!("/ip4/{ip}/udp/{port}/quic-v1")),
+            IpAddr::V6(ip) => QuicMultiaddr(format!("/ip6/{ip}/udp/{port}/quic-v1")),
         };
-        QuicMultiaddr::parse(&multiaddr).map(Self::Multiaddr)
+        Ok(Self::Multiaddr(multiaddr))
     }
 }
 
