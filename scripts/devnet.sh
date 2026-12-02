@@ -256,9 +256,10 @@ if [[ -n ${WB_DEVNET_SUDO:-} ]]; then
       (($# == 0)) || { usage >&2; exit 2; }
       while read -r ns _; do
         [[ $ns =~ ^wb([0-9]|[1-4][0-9])$ ]] || continue
+        address=$("${backend[@]}" exec "$ns" -- /usr/bin/ip -o -4 addr show dev eth0 | awk 'NR==1 {print $4}')
         qdisc=$("${backend[@]}" exec "$ns" -- /usr/bin/tc qdisc show dev eth0)
-        printf '%s 10.77.0.%s/24 %s\n' "$ns" "$(( ${ns#wb} + 10 ))" "$qdisc"
-      done < <(ip netns list)
+        printf '%s %s %s\n' "$ns" "$address" "$qdisc"
+      done < <("${backend[@]}" list | awk '$1 == "netns" {print $2}')
       ;;
     help) usage ;;
     *) usage >&2; exit 2 ;;

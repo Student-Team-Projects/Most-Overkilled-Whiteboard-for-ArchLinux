@@ -2,8 +2,8 @@
 
 Status: accepted · 2026-10-14
 
-Amended by ADR 0032 (2026-11-16): devnet also proves the libp2p adapter across direct, DCUtR,
-relay, and NAT scenarios in network namespaces.
+Amended by ADR 0032 (2026-11-16): devnet provides bridge and NAT scenarios in network
+namespaces. Relay and DCUtR scenarios are planned for G30 (T22.4–T22.6).
 
 - **Context:** the other team's virtual network will be usable late in the semester; we need several
   "devices" with real networking from M1.

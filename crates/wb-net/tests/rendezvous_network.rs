@@ -5,13 +5,13 @@
 use std::cmp::Ordering;
 
 use crate::support::config::{
-    INVALID_EXTERNAL_ADDRESSES, KADEMLIA_RETRY_WINDOW, LINK_TIMEOUT, LOCAL_LISTEN,
-    OTHER_RENDEZVOUS_CODE, OURS, RECONNECT_AT, RENDEZVOUS_CODE, WILDCARD_LISTEN,
+    BOOTSTRAP_RETRY_OBSERVATION, INVALID_EXTERNAL_ADDRESSES, KADEMLIA_RETRY_WINDOW, LINK_TIMEOUT,
+    LOCAL_LISTEN, OTHER_RENDEZVOUS_CODE, OURS, RECONNECT_AT, RENDEZVOUS_CODE, WILDCARD_LISTEN,
 };
 use crate::support::link::TestLink;
 use crate::support::log_capture::{TraceCapture, capture_logs, logs};
 use crate::support::rendezvous::{
-    Holder, connect_through, manually_joined, participant, session_participant, settle_links,
+    Holder, Participant, connect_through, manually_joined, settle_links,
 };
 use wb_net::rendezvous::ProviderKey;
 use wb_net::rendezvous::SessionCode;
@@ -96,12 +96,9 @@ async fn initial_bootstrap_dial_failure_is_retried() {
     probe.finish_attempt(&mut adapter).await;
     probe.quiet(&mut adapter).await;
     adapter.tick(RECONNECT_AT);
-    tokio::time::timeout(
-        std::time::Duration::from_secs(1),
-        probe.attempt(&mut adapter),
-    )
-    .await
-    .expect("Link did not retry the failed initial bootstrap dial");
+    tokio::time::timeout(BOOTSTRAP_RETRY_OBSERVATION, probe.attempt(&mut adapter))
+        .await
+        .expect("Link did not retry the failed initial bootstrap dial");
 }
 
 #[tokio::test]
@@ -109,23 +106,23 @@ async fn same_code_discovers_through_a_production_bootstrap() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let mut bootstrap = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
     let seeds = [bootstrap.listen_multiaddr()];
-    let mut provider = session_participant(&seeds, &code).await;
+    let mut provider = Participant::session(&seeds, &code).await;
     settle_links(&mut provider, &mut bootstrap).await;
-    let mut consumer = session_participant(&seeds, &code).await;
+    let mut consumer = Participant::session(&seeds, &code).await;
     connect_through(&mut provider, &mut bootstrap, &mut consumer).await;
 }
 
 #[tokio::test]
 async fn manually_joined_participant_is_discoverable_by_a_third_peer() {
     let (mut provider, mut seed, code) = manually_joined(true).await;
-    let mut consumer = session_participant(&[seed.listen_multiaddr()], &code).await;
+    let mut consumer = Participant::session(&[seed.listen_multiaddr()], &code).await;
     connect_through(&mut seed, &mut provider, &mut consumer).await;
 }
 
 #[tokio::test]
 async fn unconfirmed_manual_seed_forwards_discovery_to_an_existing_provider() {
     let (mut provider, mut seed, code) = manually_joined(false).await;
-    let mut consumer = session_participant(&[seed.listen_multiaddr()], &code).await;
+    let mut consumer = Participant::session(&[seed.listen_multiaddr()], &code).await;
     connect_through(&mut provider, &mut seed, &mut consumer).await;
 }
 
@@ -133,7 +130,7 @@ async fn unconfirmed_manual_seed_forwards_discovery_to_an_existing_provider() {
 async fn provider_announcement_contains_dialable_addresses() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let mut holder = Holder::new().await;
-    let mut provider = participant(&holder, Some(&code)).await;
+    let mut provider = holder.participant(Some(&code)).await;
     let record = holder.published(&mut provider).await;
     assert_eq!(record.key.as_ref(), ProviderKey::derive(&code).as_bytes());
     assert_eq!(record.addresses.len(), 1);
@@ -144,13 +141,13 @@ async fn provider_announcement_contains_dialable_addresses() {
 async fn same_code_connects_via_provider_lookup_after_routing_eviction() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let mut holder = Holder::new().await;
-    let mut provider = participant(&holder, Some(&code)).await;
+    let mut provider = holder.participant(Some(&code)).await;
     let record = holder.published(&mut provider).await;
     holder.settle(&mut provider).await;
     holder.evict(&record);
     holder.take_lookup_keys();
     let responses_before = holder.provider_responses;
-    let mut consumer = participant(&holder, Some(&code)).await;
+    let mut consumer = holder.participant(Some(&code)).await;
     holder.connect(&mut provider, &mut consumer).await;
     assert!(
         holder.provider_responses > responses_before,
@@ -171,8 +168,8 @@ async fn same_code_connects_via_provider_lookup_after_routing_eviction() {
 #[tokio::test]
 async fn kademlia_only_bootstrap_discovers_when_adapters_win_stream_ordering() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
-    let mut holder = Holder::kademlia_only().await;
-    let mut provider = holder.ordered_participant(&code, Ordering::Less).await;
+    let (mut holder, mut provider, mut consumer) =
+        Holder::ordered_kademlia_participants(&code, Ordering::Less).await;
     let record = holder.published(&mut provider).await;
     holder.settle(&mut provider).await;
     assert_eq!(
@@ -181,7 +178,6 @@ async fn kademlia_only_bootstrap_discovers_when_adapters_win_stream_ordering() {
     );
     holder.evict(&record);
     let responses_before = holder.provider_responses;
-    let mut consumer = holder.ordered_participant(&code, Ordering::Less).await;
     holder.connect(&mut provider, &mut consumer).await;
     assert!(holder.provider_responses > responses_before);
     assert!(!holder.contains(record.provider));
@@ -194,8 +190,8 @@ async fn kademlia_only_bootstrap_discovers_when_adapters_win_stream_ordering() {
 #[tokio::test]
 async fn kademlia_only_bootstrap_discovers_when_adapters_lose_stream_ordering() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
-    let mut holder = Holder::kademlia_only().await;
-    let mut provider = holder.ordered_participant(&code, Ordering::Greater).await;
+    let (mut holder, mut provider, mut consumer) =
+        Holder::ordered_kademlia_participants(&code, Ordering::Greater).await;
     let record = holder.published(&mut provider).await;
     holder.settle(&mut provider).await;
     assert_eq!(
@@ -204,7 +200,6 @@ async fn kademlia_only_bootstrap_discovers_when_adapters_lose_stream_ordering() 
     );
     holder.evict(&record);
     let responses_before = holder.provider_responses;
-    let mut consumer = holder.ordered_participant(&code, Ordering::Greater).await;
     holder.connect(&mut provider, &mut consumer).await;
     assert!(holder.provider_responses > responses_before);
     assert!(!holder.contains(record.provider));
@@ -219,14 +214,14 @@ async fn different_codes_do_not_connect_through_the_record_holder() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let other = SessionCode::new(OTHER_RENDEZVOUS_CODE).unwrap();
     let mut holder = Holder::new().await;
-    let mut provider = participant(&holder, Some(&code)).await;
+    let mut provider = holder.participant(Some(&code)).await;
     let record = holder.published(&mut provider).await;
     holder.settle(&mut provider).await;
     holder.evict(&record);
     holder.take_lookup_keys();
     let lookups_before = holder.lookups;
     let responses_before = holder.provider_responses;
-    let mut consumer = participant(&holder, Some(&other)).await;
+    let mut consumer = holder.participant(Some(&other)).await;
     holder.remain_separate(&mut provider, &mut consumer).await;
     assert!(
         holder.lookups > lookups_before,
@@ -251,13 +246,13 @@ async fn different_codes_do_not_connect_through_the_record_holder() {
 async fn no_join_does_not_connect_through_the_record_holder() {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let mut holder = Holder::new().await;
-    let mut provider = participant(&holder, Some(&code)).await;
+    let mut provider = holder.participant(Some(&code)).await;
     let record = holder.published(&mut provider).await;
     holder.settle(&mut provider).await;
     holder.evict(&record);
     holder.take_lookup_keys();
     let lookups_before = holder.lookups;
-    let mut consumer = participant(&holder, None).await;
+    let mut consumer = holder.participant(None).await;
     holder.remain_separate(&mut provider, &mut consumer).await;
     assert_eq!(holder.lookups, lookups_before);
     assert_eq!(holder.announcements.len(), 1);
@@ -320,12 +315,12 @@ async fn three_swarms_discover_each_other_through_hashed_provider_records() {
     let traces = TraceCapture::install();
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let mut holder = Holder::new().await;
-    let mut alice = participant(&holder, Some(&code)).await;
+    let mut alice = holder.participant(Some(&code)).await;
     let record = holder.published(&mut alice).await;
     holder.settle(&mut alice).await;
     holder.evict(&record);
     let responses_before = holder.provider_responses;
-    let mut bob = participant(&holder, Some(&code)).await;
+    let mut bob = holder.participant(Some(&code)).await;
     holder.connect(&mut alice, &mut bob).await;
     assert!(holder.provider_responses > responses_before);
     assert_eq!(record.key.as_ref(), ProviderKey::derive(&code).as_bytes());
