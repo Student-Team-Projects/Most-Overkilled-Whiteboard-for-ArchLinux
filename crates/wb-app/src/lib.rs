@@ -8,6 +8,7 @@ pub mod eraser_utils;
 pub mod local_board;
 pub mod model;
 pub mod net_thread;
+pub mod start_menu;
 mod stroke_cache;
 pub mod stroke_renderer;
 pub mod tool;

@@ -87,3 +87,14 @@ pub const NET_CLOCK_EXPECTED: [wb_core::Time; 6] = [
 pub const NET_DROP_CHILD_ENV: &str = "WB_APP_TEST_NET_DROP_CHILD";
 /// Structured join failure reported by fallback cleanup.
 pub const NET_DROP_REPORT: &str = "failed to stop network thread: network thread panicked";
+
+/// A session code a user typed instead of the offered one.
+pub const TYPED_CODE: &str = "our-maths-class";
+/// The session code of the board being joined.
+pub const JOIN_CODE: &str = "k7m2-x9qp-4hwd";
+/// A manual join address as `ip:port`.
+pub const JOIN_IPV4: &str = "10.0.0.7:4000";
+/// `JOIN_IPV4` as the QUIC multiaddr the join parser turns it into.
+pub const JOIN_IPV4_AS_MULTIADDR: &str = "/ip4/10.0.0.7/udp/4000/quic-v1";
+/// A manual join address given as a QUIC multiaddr.
+pub const JOIN_MULTIADDR: &str = "/ip6/::1/udp/4001/quic-v1";

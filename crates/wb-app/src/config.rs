@@ -6,6 +6,15 @@ use wb_core::Rgba;
 /// Maximum delay between network maintenance ticks while no link event arrives.
 pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// Groups of characters in a random session code, joined by `-`.
+pub const SESSION_CODE_GROUPS: usize = 3;
+/// Characters in each group of a random session code.
+pub const SESSION_CODE_GROUP_LEN: usize = 4;
+/// Characters of a random session code: 32 lowercase letters and digits without `i`, `l`, `o`
+/// and `u`, which are easy to misread. A power of two, so each random byte maps to one character
+/// without bias.
+pub const SESSION_CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+
 /// World units in one screen pixel at zoom 1 (ADR 0014).
 pub const WORLD_UNITS_PER_PIXEL: u16 = 16;
 
@@ -64,7 +73,12 @@ pub const ERASER_OUTLINE: Stroke = Stroke {
     color: Color32::GRAY,
 };
 
-/// Font size of the save, open, connect and PDF icons in the top bar.
+/// Font size of the start menu's title.
+pub const START_MENU_TITLE_SIZE: f32 = 32.0;
+/// Width of each text field in the start menu, in screen pixels.
+pub const START_MENU_FIELD_WIDTH_PX: f32 = 320.0;
+
+/// Font size of the save, open, copy and PDF icons in the top bar.
 pub const ACTION_ICON_SIZE: f32 = 20.0;
 /// Font size of the Draw and Erase icons in the toolbar.
 pub const TOOL_ICON_SIZE: f32 = 24.0;
