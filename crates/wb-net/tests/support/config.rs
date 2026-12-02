@@ -92,3 +92,8 @@ pub const JOIN_DNS_ENDPOINTS: [&str; 4] = [
 ];
 /// Syntactically valid Ed25519 peer identity; no running peer is required for parser tests.
 pub const JOIN_PEER_ID: &str = "12D3KooWGgcugpCMwtNVsxfqeKgC7LUG4RXfC763xHCB6MidCQnb";
+
+/// Completed raw-peer streams waiting for a consumer.
+pub const RAW_STREAM_CAPACITY: usize = 1;
+/// Pending raw-peer disconnect commands.
+pub const RAW_COMMAND_CAPACITY: usize = 1;
