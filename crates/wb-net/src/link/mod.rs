@@ -24,7 +24,7 @@ use tokio::sync::mpsc;
 use wb_core::{BoardId, PeerId, Time};
 
 use crate::{
-    Inbox, Reason,
+    Inbox, InboxOperations, Reason,
     config::{LINK_IDENTIFY, LINK_PROTOCOL, LINK_QUEUE, MAX_DATAGRAM},
 };
 use retry::Retry;
