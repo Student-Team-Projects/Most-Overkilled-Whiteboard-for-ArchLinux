@@ -59,8 +59,9 @@ flowchart LR
 ```
 
 GUI and net thread use bounded `tokio::sync::mpsc` channels in both directions. The UI uses
-`try_send` and never blocks; on a full channel it drops and logs, and calls `try_recv` each frame.
-Net events wake the UI with egui `request_repaint`. Tokio owns the swarm and drives timers,
+`try_send` and never blocks; board operations the channel cannot accept because it is full wait in
+a bounded outbox and are retried until the net thread accepts them (ADR 0033). The UI calls
+`try_recv` each frame. Net events wake the UI with egui `request_repaint`. Tokio owns the swarm and drives timers,
 `AntiEntropy` cadence, and `RejectLog::tick`. It supplies
 `now` to the core; the core never awaits. The GUI remains on its own thread. Simulation exercises
 the same protocol deterministically; the real adapter is integrated in the ADR 0017 devnet for
