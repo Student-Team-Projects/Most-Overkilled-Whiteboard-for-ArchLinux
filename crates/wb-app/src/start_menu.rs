@@ -81,8 +81,9 @@ impl StartMenu {
     }
 
     /// Chooses to join the board with `join_code`, at `join_address` when it is not blank.
-    /// Returns `None` and keeps the reason in `error` when the code is missing or has a space
-    /// inside, or the address is neither `ip:port` nor a QUIC multiaddr.
+    /// Returns `None` and keeps the parser's reason in `error` when the code is missing or the
+    /// two fields are not a valid `join <code> [ip:port | multiaddr]` command, e.g. a space inside
+    /// the code or an address that is neither `ip:port` nor a QUIC multiaddr.
     pub fn join(&mut self) -> Option<StartChoice> {
         let choice = self
             .join_command()
@@ -97,19 +98,15 @@ impl StartMenu {
         self.error.as_ref()
     }
 
+    /// The two fields as one `join <code> [address]` command for `JoinCommand::parse`, which
+    /// does all the checking. A blank code is caught first: the parser would take the address
+    /// for the code.
     fn join_command(&self) -> Result<JoinCommand, JoinError> {
         let code = self.join_code.trim();
-        let address = self.join_address.trim();
         if code.is_empty() {
             return Err(JoinError::MissingCode);
         }
-        if code.contains(char::is_whitespace) {
-            return Err(JoinError::InvalidCode);
-        }
-        if address.contains(char::is_whitespace) {
-            return Err(JoinError::InvalidAddress);
-        }
-        JoinCommand::parse(&format!("join {code} {address}"))
+        JoinCommand::parse(&format!("join {code} {}", self.join_address.trim()))
     }
 
     fn settle(&mut self, choice: Result<StartChoice, MenuError>) -> Option<StartChoice> {

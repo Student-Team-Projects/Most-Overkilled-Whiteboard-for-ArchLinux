@@ -92,7 +92,7 @@ fn join_rejects_a_code_with_a_space_inside() {
     let mut menu = StartMenu::new();
     menu.join_code = "two words".to_owned();
     assert!(menu.join().is_none());
-    assert_eq!(menu.error(), Some(&MenuError::Join(JoinError::InvalidCode)));
+    assert!(matches!(menu.error(), Some(MenuError::Join(_))));
 }
 
 #[test]
