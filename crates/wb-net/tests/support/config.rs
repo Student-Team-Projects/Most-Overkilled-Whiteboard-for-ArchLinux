@@ -2,6 +2,29 @@
 
 use wb_core::BoardId;
 
+/// Board used by the manual link probe.
+pub const BOARD: BoardId = BoardId([1; 8]);
+/// Manual probe polling interval.
+pub const POLL: std::time::Duration = std::time::Duration::from_millis(100);
+/// Default manual probe runtime in seconds.
+pub const DEFAULT_SECONDS: u64 = 12;
+/// Delay before sending a valid follow-up after a malformed frame.
+pub const FOLLOWUP_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+/// Valid payload size following a malformed manual probe frame.
+pub const MALFORMED_GOOD_SIZE: usize = 32;
+/// Payload size used to observe raw stream readiness.
+pub const RAW_READY_SIZE: usize = 16;
+/// Valid payload size sent after an oversize raw frame.
+pub const OVERSIZE_GOOD_SIZE: usize = 48;
+/// Payload size queued on a stream during the manual reconnect probe.
+pub const QUEUED_SIZE: usize = 64;
+/// Payload size sent after the manual reconnect probe recovers.
+pub const RECOVERED_SIZE: usize = 80;
+/// Observation duration after the peer forget deadline.
+pub const OBSERVE_FORGET_AFTER_MS: u64 = wb_net::config::PEER_FORGET_MS + 35_000;
+/// Maximum wait for a manual probe handshake.
+pub const HANDSHAKE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// The board the inbox under test is on.
 pub const OURS: BoardId = BoardId([1; 8]);
 /// Some other board.

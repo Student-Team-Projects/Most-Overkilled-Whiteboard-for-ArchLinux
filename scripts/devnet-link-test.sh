@@ -21,7 +21,8 @@ pass=0 fail=0
 SELF=$$
 cleanup() {
   trap - EXIT INT TERM
-  for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "${PIDS[@]}"; do kill -CONT "$pid" 2>/dev/null || true; kill -TERM "$pid" 2>/dev/null || true; done
+  for pid in "${PIDS[@]}"; do kill -KILL "$pid" 2>/dev/null || true; done
   # sudo's run wrapper can outlive its parent shell; stop namespace processes before teardown.
   if ((NETNS)); then
     for i in 0 1 2 3; do
