@@ -1,6 +1,6 @@
 //! A real DHT record holder, driven explicitly alongside the public adapter.
-// Fixture setup failures are test assertions.
-#![allow(clippy::unwrap_used)]
+// Fixture setup failures are test assertions, including exhaustion of randomized setup attempts.
+#![allow(clippy::panic, clippy::unwrap_used)]
 
 use std::cmp::Ordering;
 
@@ -22,7 +22,10 @@ use wb_net::{
 };
 
 use super::{
-    config::{LINK_TIMEOUT, LOCAL_LISTEN, OURS, RENDEZVOUS_QUIET, RENDEZVOUS_SETTLE},
+    config::{
+        IDENTITY_ORDERING_ATTEMPTS, LINK_TIMEOUT, LOCAL_LISTEN, OURS, RENDEZVOUS_QUIET,
+        RENDEZVOUS_SETTLE,
+    },
     link::TestLink,
     provider_store::ProviderStore,
 };
@@ -49,14 +52,26 @@ pub struct Holder {
     wires: Vec<noise::Output<libp2p::Stream>>,
 }
 
+/// Constructors for participants that join a rendezvous session.
+pub struct Participant;
+
 impl Holder {
     pub async fn new() -> Self {
         Self::with_whiteboard_protocol(true).await
     }
 
-    /// A DHT bootstrap and record holder that never registers the whiteboard protocol.
-    pub async fn kademlia_only() -> Self {
-        Self::with_whiteboard_protocol(false).await
+    /// Builds a participant bootstrapped to this holder and optionally joined to `code`.
+    /// The holder must already be listening; setup failures panic as test failures.
+    pub async fn participant(&self, code: Option<&SessionCode>) -> TestLink {
+        let mut link =
+            TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, std::slice::from_ref(&self.address))
+                .await
+                .unwrap();
+        link.confirm_external_address(link.listen_addr()).unwrap();
+        if let Some(code) = code {
+            link.join_session(code, None).unwrap();
+        }
+        link
     }
 
     async fn with_whiteboard_protocol(whiteboard: bool) -> Self {
@@ -180,22 +195,46 @@ impl Holder {
         }
     }
 
-    /// Select using libp2p's ordering, not the adapter's hashed public peer ID.
-    /// Rejected candidates are dropped before their bootstrap swarm is polled.
-    pub async fn ordered_participant(&self, code: &SessionCode, ordering: Ordering) -> TestLink {
-        loop {
-            let mut link = participant(self, None).await;
-            let address: Multiaddr = link.listen_multiaddr().parse().unwrap();
-            let Some(Protocol::P2p(peer)) = address.iter().last() else {
-                unreachable!("adapter address is peer-qualified");
-            };
-            if peer.cmp(self.swarm.local_peer_id()) == ordering {
-                link.join_session(code, None).unwrap();
-                return link;
-            }
-        }
+    /// Builds two participants with the requested peer-ID ordering against a fresh holder that
+    /// does not register whiteboard streams. The holder and both links are regenerated together
+    /// until they match; setup failures panic as test failures.
+    pub async fn ordered_kademlia_participants(
+        code: &SessionCode,
+        ordering: Ordering,
+    ) -> (Self, TestLink, TestLink) {
+        Self::ordered_participants_with_protocol(code, ordering, false).await
     }
 
+    async fn ordered_participants_with_protocol(
+        code: &SessionCode,
+        ordering: Ordering,
+        whiteboard: bool,
+    ) -> (Self, TestLink, TestLink) {
+        for _ in 0..IDENTITY_ORDERING_ATTEMPTS {
+            let holder = Self::with_whiteboard_protocol(whiteboard).await;
+            let mut first = holder.participant(None).await;
+            let mut second = holder.participant(None).await;
+            let matches = [&first, &second].into_iter().all(|link| {
+                let address: Multiaddr = link.listen_multiaddr().parse().unwrap();
+                let Some(Protocol::P2p(peer)) = address.iter().last() else {
+                    unreachable!("adapter address is peer-qualified");
+                };
+                peer.cmp(holder.swarm.local_peer_id()) == ordering
+            });
+            if matches {
+                first.join_session(code, None).unwrap();
+                second.join_session(code, None).unwrap();
+                return (holder, first, second);
+            }
+        }
+        panic!(
+            "could not generate two participants with the requested peer-ID ordering after {IDENTITY_ORDERING_ATTEMPTS} attempts"
+        );
+    }
+
+    /// Waits until a provider announcement and identify info are recorded, then returns the
+    /// first announcement in this holder (which may predate `provider`). Times out at
+    /// `LINK_TIMEOUT`; the holder and provider must already be running.
     pub async fn published(&mut self, provider: &mut TestLink) -> kad::ProviderRecord {
         tokio::time::timeout(LINK_TIMEOUT, async {
             while self.announcements.is_empty() || self.identified.is_empty() {
@@ -210,6 +249,8 @@ impl Holder {
         self.announcements[0].clone()
     }
 
+    /// Drives the holder and provider for `RENDEZVOUS_SETTLE`, ignoring their events.
+    /// Both must already be running; expiration of this observation window is expected.
     pub async fn settle(&mut self, provider: &mut TestLink) {
         let _ = tokio::time::timeout(RENDEZVOUS_SETTLE, async {
             loop {
@@ -222,6 +263,8 @@ impl Holder {
         .await;
     }
 
+    /// Drives the holder and both links until each observes the other, or panics at
+    /// `LINK_TIMEOUT`. Both participants must already have joined the same session.
     pub async fn connect(&mut self, provider: &mut TestLink, consumer: &mut TestLink) {
         tokio::time::timeout(LINK_TIMEOUT, async {
             let (mut provider_up, mut consumer_up) = (false, false);
@@ -235,6 +278,8 @@ impl Holder {
         }).await.unwrap();
     }
 
+    /// Drives both participants for `RENDEZVOUS_QUIET` and asserts neither sees the other.
+    /// Both links must already be running; any matching `PeerUp` event fails the test.
     pub async fn remain_separate(&mut self, provider: &mut TestLink, consumer: &mut TestLink) {
         let _ = tokio::time::timeout(RENDEZVOUS_QUIET, async {
             loop {
@@ -267,6 +312,7 @@ impl Holder {
         );
     }
 
+    /// Returns whether `peer` is currently present in this holder's Kademlia routing table.
     pub fn contains(&mut self, peer: PeerId) -> bool {
         self.swarm.behaviour_mut().kad.kbuckets().any(|bucket| {
             bucket
@@ -275,6 +321,7 @@ impl Holder {
         })
     }
 
+    /// Removes and returns all provider lookup keys recorded by this holder.
     pub fn take_lookup_keys(&mut self) -> Vec<kad::RecordKey> {
         self.swarm
             .behaviour_mut()
@@ -320,24 +367,14 @@ impl Holder {
     }
 }
 
-pub async fn participant(holder: &Holder, code: Option<&SessionCode>) -> TestLink {
-    let mut link =
-        TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, std::slice::from_ref(&holder.address))
-            .await
-            .unwrap();
-    link.confirm_external_address(link.listen_addr()).unwrap();
-    if let Some(code) = code {
-        link.join_session(code, None).unwrap();
-    }
-    link
-}
-
 pub fn multiaddr(command: &JoinCommand) -> Option<&str> {
     match command.address()? {
         JoinAddress::Multiaddr(address) => Some(address.as_str()),
     }
 }
 
+/// Drives both links until each observes the other, or panics at `LINK_TIMEOUT`.
+/// Both links must already be running and configured to discover one another.
 pub async fn connected(left: &mut TestLink, right: &mut TestLink) {
     tokio::time::timeout(LINK_TIMEOUT, async {
         let (mut left_up, mut right_up) = (false, false);
@@ -350,6 +387,8 @@ pub async fn connected(left: &mut TestLink, right: &mut TestLink) {
     }).await.unwrap();
 }
 
+/// Drives both links for `RENDEZVOUS_SETTLE`, ignoring their events.
+/// Both links must already be running; expiration of this observation window is expected.
 pub async fn settle_links(left: &mut TestLink, right: &mut TestLink) {
     let _ = tokio::time::timeout(RENDEZVOUS_SETTLE, async {
         loop {
@@ -362,6 +401,8 @@ pub async fn settle_links(left: &mut TestLink, right: &mut TestLink) {
     .await;
 }
 
+/// Drives both links and a seed until the links observe each other, or panics at `LINK_TIMEOUT`.
+/// The links must already be running and able to discover each other through `seed`.
 pub async fn connect_through(left: &mut TestLink, seed: &mut TestLink, right: &mut TestLink) {
     tokio::time::timeout(LINK_TIMEOUT, async {
         let (mut left_up, mut right_up) = (false, false);
@@ -375,18 +416,24 @@ pub async fn connect_through(left: &mut TestLink, seed: &mut TestLink, right: &m
     }).await.unwrap();
 }
 
-pub async fn session_participant(bootstrap: &[String], code: &SessionCode) -> TestLink {
-    let mut link = TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, bootstrap)
-        .await
-        .unwrap();
-    link.confirm_external_address(link.listen_addr()).unwrap();
-    link.join_session(code, None).unwrap();
-    link
+impl Participant {
+    /// Builds a participant using the supplied bootstrap multiaddresses and joins `code`.
+    /// Bootstrap entries must be valid; setup failures panic as test failures.
+    pub async fn session(bootstrap: &[String], code: &SessionCode) -> TestLink {
+        let mut link = TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, bootstrap)
+            .await
+            .unwrap();
+        link.confirm_external_address(link.listen_addr()).unwrap();
+        link.join_session(code, None).unwrap();
+        link
+    }
 }
 
+/// Creates a provider and a manually joined seed, optionally confirming the seed's address.
+/// The links must bind successfully; connection setup failures panic as test failures.
 pub async fn manually_joined(confirmed: bool) -> (TestLink, TestLink, SessionCode) {
     let code = SessionCode::new(super::config::RENDEZVOUS_CODE).unwrap();
-    let mut provider = session_participant(&[], &code).await;
+    let mut provider = Participant::session(&[], &code).await;
     let mut seed = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
     if confirmed {
         seed.confirm_external_address(seed.listen_addr()).unwrap();
