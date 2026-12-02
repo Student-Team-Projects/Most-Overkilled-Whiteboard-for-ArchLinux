@@ -1,0 +1,494 @@
+//! Opaque QUIC adapter. libp2p identities, protocols, and swarm types stay inside this module.
+mod retry;
+mod session;
+
+use std::{
+    collections::{HashMap, VecDeque},
+    marker::PhantomData,
+    net::SocketAddr,
+};
+
+use futures::{StreamExt, stream::FuturesUnordered};
+use libp2p::{
+    Multiaddr, PeerId as LibPeer, StreamProtocol, Swarm, SwarmBuilder,
+    core::ConnectedPoint,
+    identify, identity,
+    multiaddr::Protocol,
+    noise,
+    swarm::{NetworkBehaviour, SwarmEvent, dial_opts::DialOpts},
+};
+use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
+use thiserror::Error;
+use tokio::sync::mpsc;
+use wb_core::{BoardId, PeerId, Time};
+
+use crate::{
+    Inbox, InboxOperations, Reason,
+    config::{LINK_IDENTIFY, LINK_PROTOCOL, LINK_QUEUE, MAX_DATAGRAM},
+};
+use retry::Retry;
+use session::{Job, Session};
+
+/// Complete incoming envelopes and the adapter's current peer lifecycle view.
+///
+/// Delivery, ordering and duplicate suppression are not guaranteed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LinkEvent {
+    /// An identified peer has an authenticated whiteboard stream ready for sending.
+    PeerUp(PeerId),
+    /// The peer's whiteboard stream or last transport connection has gone away.
+    PeerDown(PeerId),
+    /// One complete, validated ADR 0021 envelope from this peer.
+    Received(PeerId, Vec<u8>),
+}
+
+/// A send failed locally; success only means acceptance into the current stream's queue.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum SendError {
+    /// The envelope exceeds 1200 bytes, excluding the stream prefix.
+    #[error("envelope exceeds {MAX_DATAGRAM} bytes")]
+    TooBig,
+    /// The destination has no ready whiteboard stream.
+    #[error("peer is disconnected")]
+    Disconnected,
+    /// The current stream's bounded send queue is full.
+    #[error("peer send queue is full")]
+    Full,
+}
+
+/// Local setup or direct dialing failed before a connection attempt could be accepted.
+#[derive(Debug, Error)]
+pub enum LinkError {
+    /// Noise key creation failed.
+    #[error("Noise setup: {0}")]
+    Noise(String),
+    /// The whiteboard protocol could not be registered.
+    #[error("stream registration: {0}")]
+    Protocol(String),
+    /// The requested listener could not be opened.
+    #[error("QUIC listen: {0}")]
+    Listen(String),
+    /// A direct dial could not be started.
+    #[error("QUIC dial: {0}")]
+    Dial(String),
+}
+
+#[derive(NetworkBehaviour)]
+#[behaviour(to_swarm = "BehaviourEvent")]
+struct Behaviour {
+    identify: identify::Behaviour,
+    streams: libp2p_stream::Behaviour,
+}
+
+enum BehaviourEvent {
+    Identify(Box<identify::Event>),
+    Streams,
+}
+impl From<identify::Event> for BehaviourEvent {
+    fn from(event: identify::Event) -> Self {
+        Self::Identify(Box::new(event))
+    }
+}
+impl From<()> for BehaviourEvent {
+    fn from((): ()) -> Self {
+        Self::Streams
+    }
+}
+
+struct Peer {
+    addresses: Vec<Multiaddr>,
+    retry: Retry,
+    identified: bool,
+    session: Option<Session>,
+}
+impl Peer {
+    fn new() -> Self {
+        Self {
+            addresses: Vec::new(),
+            retry: Retry::new(),
+            identified: false,
+            session: None,
+        }
+    }
+}
+/// Best-effort messages over one Noise-authenticated stream protocol on QUIC.
+///
+/// The swarm and libp2p types are private. `D` and `S` are the envelope discovery and sync wire
+/// types used by `Inbox` to reject malformed or foreign-board envelopes before emitting
+/// `Received`. Identity is ephemeral for each constructor call. No pending messages survive a
+/// lost stream. The future driver can implement its Link trait as a thin wrapper around
+/// `send` and `next_event`.
+///
+/// Construct and poll this adapter inside a Tokio runtime. Keep polling `next_event` to drive
+/// all networking, and call `tick` with monotonic elapsed milliseconds to drive reconnects,
+/// peer expiry and rejection logging. No tasks or net thread are spawned by this adapter.
+pub struct Libp2pLink<D, S> {
+    swarm: Swarm<Behaviour>,
+    noise: noise::Config,
+    incoming: libp2p_stream::IncomingStreams,
+    jobs: FuturesUnordered<Job>,
+    notices: mpsc::Receiver<session::Notice>,
+    notice_tx: mpsc::Sender<session::Notice>,
+    peers: HashMap<LibPeer, Peer>,
+    events: VecDeque<LinkEvent>,
+    inbox: Inbox,
+    now: Time,
+    generation: u64,
+    listen_addr: SocketAddr,
+    wire: PhantomData<fn() -> (D, S)>,
+}
+
+impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
+    /// Creates a fresh ephemeral identity and binds QUIC to `listen` (port zero is allowed).
+    ///
+    /// # Errors
+    /// Returns a local setup or listener error. A Tokio runtime must be active.
+    pub async fn new(board: BoardId, listen: SocketAddr) -> Result<Self, LinkError> {
+        let key = identity::Keypair::generate_ed25519();
+        let noise = noise::Config::new(&key).map_err(|e| LinkError::Noise(e.to_string()))?;
+        let behaviour = Behaviour {
+            identify: identify::Behaviour::new(identify::Config::new(
+                LINK_IDENTIFY.to_owned(),
+                key.public(),
+            )),
+            streams: libp2p_stream::Behaviour::new(),
+        };
+        let incoming = behaviour
+            .streams
+            .new_control()
+            .accept(StreamProtocol::new(LINK_PROTOCOL))
+            .map_err(|e| LinkError::Protocol(e.to_string()))?;
+        let mut swarm = SwarmBuilder::with_existing_identity(key)
+            .with_tokio()
+            .with_quic()
+            .with_behaviour(|_| behaviour)
+            .map_err(|e| LinkError::Listen(e.to_string()))?
+            .build();
+        swarm
+            .listen_on(Multiaddr::from_socket(listen))
+            .map_err(|e| LinkError::Listen(e.to_string()))?;
+        let listen_addr = loop {
+            match swarm.select_next_some().await {
+                SwarmEvent::NewListenAddr { address, .. } => {
+                    if let Some(addr) = SocketAddr::from_quic_address(&address) {
+                        break addr;
+                    }
+                }
+                SwarmEvent::ListenerError { error, .. }
+                | SwarmEvent::ListenerClosed {
+                    reason: Err(error), ..
+                } => return Err(LinkError::Listen(error.to_string())),
+                _ => {}
+            }
+        };
+        let (notice_tx, notices) = mpsc::channel(LINK_QUEUE);
+        Ok(Self {
+            swarm,
+            noise,
+            incoming,
+            jobs: FuturesUnordered::new(),
+            notices,
+            notice_tx,
+            peers: HashMap::new(),
+            events: VecDeque::new(),
+            inbox: Inbox::new(board),
+            now: Time(0),
+            generation: 0,
+            listen_addr,
+            wire: PhantomData,
+        })
+    }
+
+    /// This run's identity: the first eight bytes of SHA-256(libp2p `PeerId` bytes), big-endian.
+    #[must_use]
+    pub fn local_peer_id(&self) -> PeerId {
+        PeerId::from_libp2p(*self.swarm.local_peer_id())
+    }
+
+    /// The bound QUIC socket address, including the OS-selected port when requested.
+    #[must_use]
+    pub const fn listen_addr(&self) -> SocketAddr {
+        self.listen_addr
+    }
+
+    /// Starts a direct QUIC dial. Discovery and manual-join parsing belong to a higher layer.
+    ///
+    /// # Errors
+    /// Returns `Dial` if the local swarm cannot start the attempt. Remote failure is asynchronous.
+    pub fn connect(&mut self, remote: SocketAddr) -> Result<(), LinkError> {
+        self.swarm
+            .dial(Multiaddr::from_socket(remote))
+            .map_err(|e| LinkError::Dial(e.to_string()))
+    }
+
+    /// Accepts one envelope for the peer's current stream; success does not confirm delivery.
+    ///
+    /// # Errors
+    /// Returns `TooBig`, `Disconnected`, or `Full`. Lost-stream queues are discarded, never replayed.
+    pub fn send(&mut self, peer: PeerId, bytes: &[u8]) -> Result<(), SendError> {
+        if bytes.len() > MAX_DATAGRAM {
+            return Err(SendError::TooBig);
+        }
+        let session = self
+            .peers
+            .iter_mut()
+            .find_map(|(id, peer_state)| {
+                (PeerId::from_libp2p(*id) == peer)
+                    .then_some(peer_state.session.as_mut())
+                    .flatten()
+            })
+            .filter(|session| session.announced)
+            .ok_or(SendError::Disconnected)?;
+        session
+            .outgoing
+            .try_send(bytes.to_vec())
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => SendError::Full,
+                mpsc::error::TrySendError::Closed(_) => SendError::Disconnected,
+            })
+    }
+
+    /// How many incoming envelopes were rejected for this T26 reason during this run.
+    #[must_use]
+    pub fn dropped(&self, reason: Reason) -> u64 {
+        self.inbox.dropped(reason)
+    }
+
+    /// Drives reconnect backoff (1–30 seconds), two-minute disconnected-peer expiry and logs.
+    ///
+    /// Supply monotonic elapsed milliseconds. Backwards inputs are clamped to the last tick.
+    /// Call regularly even while waiting for incoming events. Live streams are never expired.
+    pub fn tick(&mut self, now: Time) {
+        self.now = self.now.max(now);
+        self.inbox.tick(self.now);
+        self.peers
+            .retain(|_, peer| peer.session.is_some() || !peer.retry.expired(self.now));
+        self.reconnect_due();
+    }
+
+    fn reconnect_due(&mut self) {
+        for (id, peer) in &mut self.peers {
+            if !self.swarm.is_connected(id) && peer.retry.due(self.now) {
+                let _ = self.swarm.dial(
+                    DialOpts::peer_id(*id)
+                        .addresses(peer.addresses.clone())
+                        .build(),
+                );
+            }
+        }
+    }
+
+    /// Drives the swarm until a lifecycle event or validated complete envelope is available.
+    ///
+    /// Cancellation is safe: partially read frames and pending sends stay in their stream jobs.
+    /// Poll again after cancellation to continue. Identify and Noise must complete before `PeerUp`.
+    pub async fn next_event(&mut self) -> LinkEvent {
+        loop {
+            if let Some(event) = self.events.pop_front() {
+                return event;
+            }
+            tokio::select! {
+                event = self.swarm.select_next_some() => self.swarm_event(event),
+                Some((peer, stream)) = self.incoming.next() => self.start_session(peer, Some(stream)),
+                Some(notice) = self.notices.recv() => self.notice(notice),
+                Some((peer, generation, finished)) = self.jobs.next(), if !self.jobs.is_empty() => {
+                    if finished && self.peers.get(&peer).and_then(|p| p.session.as_ref())
+                        .is_some_and(|s| s.generation == generation) {
+                        self.down(peer);
+                        let _ = self.swarm.disconnect_peer_id(peer);
+                    }
+                }
+            }
+        }
+    }
+
+    fn swarm_event(&mut self, event: SwarmEvent<BehaviourEvent>) {
+        match event {
+            SwarmEvent::ConnectionEstablished {
+                peer_id: id,
+                endpoint,
+                ..
+            } => {
+                let peer = self.peers.entry(id).or_insert_with(Peer::new);
+                // A successful authenticated QUIC connection is contact, even while its
+                // whiteboard stream is still negotiating.
+                peer.retry.up();
+                if let ConnectedPoint::Dialer { address, .. } = endpoint
+                    && !peer.addresses.contains(&address)
+                {
+                    peer.addresses.push(address);
+                }
+                // A deterministic opener avoids two competing streams after simultaneous dials.
+                if self.swarm.local_peer_id() < &id {
+                    self.start_session(id, None);
+                }
+            }
+            SwarmEvent::ConnectionClosed {
+                peer_id: id,
+                num_established: 0,
+                ..
+            } => {
+                self.down(id);
+                // A tick can arrive after stream loss but before the swarm reports transport
+                // closure. Keep that deadline due and dial as soon as closure is processed.
+                self.reconnect_due();
+            }
+            SwarmEvent::OutgoingConnectionError {
+                peer_id: Some(id), ..
+            } => {
+                // An older outbound attempt can fail after this identity recovers inbound.
+                if !self.swarm.is_connected(&id)
+                    && let Some(peer) = self.peers.get_mut(&id)
+                {
+                    peer.retry.down(self.now);
+                }
+            }
+            SwarmEvent::Behaviour(BehaviourEvent::Identify(event)) => {
+                if let identify::Event::Received {
+                    peer_id: id, info, ..
+                } = *event
+                {
+                    let Some(peer) = self.peers.get_mut(&id) else {
+                        return;
+                    };
+                    if !self.swarm.is_connected(&id) {
+                        return;
+                    }
+                    peer.identified = true;
+                    for addr in info.listen_addrs {
+                        if !peer.addresses.contains(&addr) {
+                            peer.addresses.push(addr);
+                        }
+                    }
+                    self.announce(id);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start_session(&mut self, peer: LibPeer, inbound: Option<libp2p::Stream>) {
+        let Some(state) = self.peers.get_mut(&peer) else {
+            return;
+        };
+        if state.session.is_some() {
+            return;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        let (session, job) = Session::new(
+            peer,
+            generation,
+            inbound,
+            self.noise.clone(),
+            self.swarm.behaviour().streams.new_control(),
+            self.notice_tx.clone(),
+        );
+        state.session = Some(session);
+        self.jobs.push(job);
+    }
+
+    fn announce(&mut self, id: LibPeer) {
+        let Some(peer) = self.peers.get_mut(&id) else {
+            return;
+        };
+        if let Some(session) = peer
+            .session
+            .as_mut()
+            .filter(|s| s.ready && !s.announced && peer.identified)
+        {
+            session.announced = true;
+            peer.retry.up();
+            self.events
+                .push_back(LinkEvent::PeerUp(PeerId::from_libp2p(id)));
+        }
+    }
+
+    fn notice(&mut self, notice: session::Notice) {
+        let Some(session) = self
+            .peers
+            .get_mut(&notice.peer)
+            .and_then(|p| p.session.as_mut())
+            .filter(|s| s.generation == notice.generation)
+        else {
+            return;
+        };
+        match notice.event {
+            session::Event::Ready => {
+                session.ready = true;
+                self.announce(notice.peer);
+            }
+            session::Event::Frame(bytes) => {
+                if self.inbox.accept::<D, S>(&bytes).is_ok() && session.announced {
+                    self.events
+                        .push_back(LinkEvent::Received(PeerId::from_libp2p(notice.peer), bytes));
+                }
+            }
+        }
+    }
+
+    fn down(&mut self, id: LibPeer) {
+        if let Some(peer) = self.peers.get_mut(&id) {
+            if let Some(session) = peer.session.take() {
+                session.abort.abort();
+                if session.announced {
+                    self.events
+                        .push_back(LinkEvent::PeerDown(PeerId::from_libp2p(id)));
+                }
+            }
+            peer.identified = false;
+            peer.retry.down(self.now);
+        }
+    }
+}
+
+// Private extension constructors keep backend-specific conversions out of wb-core's public API.
+trait FromLibp2p {
+    fn from_libp2p(peer: LibPeer) -> Self;
+}
+
+impl FromLibp2p for PeerId {
+    fn from_libp2p(peer: LibPeer) -> Self {
+        let digest = Sha256::digest(peer.to_bytes());
+        let mut prefix = [0; size_of::<u64>()];
+        prefix.copy_from_slice(&digest[..size_of::<u64>()]);
+        Self(u64::from_be_bytes(prefix))
+    }
+}
+
+trait FromSocket {
+    fn from_socket(socket: SocketAddr) -> Self;
+}
+
+impl FromSocket for Multiaddr {
+    fn from_socket(socket: SocketAddr) -> Self {
+        Self::from(socket.ip())
+            .with(Protocol::Udp(socket.port()))
+            .with(Protocol::QuicV1)
+    }
+}
+
+trait FromQuicAddress: Sized {
+    fn from_quic_address(addr: &Multiaddr) -> Option<Self>;
+}
+
+impl FromQuicAddress for SocketAddr {
+    fn from_quic_address(addr: &Multiaddr) -> Option<Self> {
+        let mut parts = addr.iter();
+        let ip = match parts.next()? {
+            Protocol::Ip4(ip) => ip.into(),
+            Protocol::Ip6(ip) => ip.into(),
+            _ => return None,
+        };
+        let Protocol::Udp(port) = parts.next()? else {
+            return None;
+        };
+        Some(Self::new(ip, port))
+    }
+}
+
+// R2 exception: injected retry deadlines are private policy; public wire tests cover their integration.
+#[cfg(test)]
+#[path = "../../tests/link_retry.rs"]
+mod tests;
