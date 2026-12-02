@@ -399,7 +399,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
 
     /// How many incoming envelopes were rejected for this T26 reason during this run.
     #[must_use]
-    pub const fn dropped(&self, reason: Reason) -> u64 {
+    pub fn dropped(&self, reason: Reason) -> u64 {
         self.inbox.dropped(reason)
     }
 
