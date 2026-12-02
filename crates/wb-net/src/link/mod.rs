@@ -350,7 +350,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         code: &SessionCode,
         address: Option<&JoinAddress>,
     ) -> Result<(), LinkError> {
-        let key = dht_key(&ProviderKey::derive(code));
+        let key = kad::RecordKey::from_provider_key(&ProviderKey::derive(code));
         if self.swarm.external_addresses().next().is_some() {
             self.swarm
                 .behaviour_mut()
@@ -362,10 +362,30 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         }
         self.swarm.behaviour_mut().kad.get_providers(key);
         if let Some(JoinAddress::Multiaddr(address)) = address {
-            let address = Multiaddr::from_str(address.as_str())
+            let mut address = Multiaddr::from_str(address.as_str())
                 .map_err(|error| LinkError::Dial(error.to_string()))?;
-            self.dial(address.into())
-                .map_err(|error| LinkError::Dial(error.to_string()))?;
+            let manual_peer = if let Some(Protocol::P2p(peer)) = address.pop() {
+                self.swarm
+                    .behaviour_mut()
+                    .kad
+                    .add_address(&peer, address.clone());
+                let state = self.peers.entry(peer).or_insert_with(Peer::new);
+                if !state.addresses.contains(&address) {
+                    state.addresses.push(address.clone());
+                }
+                address = address.with(Protocol::P2p(peer));
+                Some(peer)
+            } else {
+                None
+            };
+            if let Err(error) = self.dial(address.into()) {
+                if let Some(peer) = manual_peer
+                    && !matches!(&error, libp2p::swarm::DialError::DialPeerConditionFalse(_))
+                {
+                    self.down(peer);
+                }
+                return Err(LinkError::Dial(error.to_string()));
+            }
         }
         Ok(())
     }
@@ -518,6 +538,10 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                         .iter()
                         .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL));
                     for addr in info.listen_addrs {
+                        self.swarm
+                            .behaviour_mut()
+                            .kad
+                            .add_address(&id, addr.clone());
                         if !peer.addresses.contains(&addr) {
                             peer.addresses.push(addr.clone());
                         }
@@ -694,8 +718,14 @@ fn parse_bootstrap(value: &str) -> Result<(LibPeer, Multiaddr), LinkError> {
     Ok((peer, address))
 }
 
-fn dht_key(key: &ProviderKey) -> kad::RecordKey {
-    kad::RecordKey::new(key.as_bytes())
+trait FromProviderKey {
+    fn from_provider_key(key: &ProviderKey) -> Self;
+}
+
+impl FromProviderKey for kad::RecordKey {
+    fn from_provider_key(key: &ProviderKey) -> Self {
+        Self::new(key.as_bytes())
+    }
 }
 
 trait FromQuicAddress: Sized {
