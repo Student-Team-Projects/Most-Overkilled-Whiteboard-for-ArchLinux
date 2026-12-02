@@ -427,6 +427,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
             if !self.swarm.is_connected(id) && peer.retry.due(self.now) {
                 let dial = DialOpts::peer_id(*id)
                     .addresses(peer.addresses.clone())
+                    .extend_addresses_through_behaviour()
                     .build();
                 self.swarm
                     .behaviour_mut()
@@ -546,8 +547,33 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                     ..
                 })) => {
                     for peer in providers {
-                        if peer != *self.swarm.local_peer_id() {
-                            let _ = self.swarm.dial(DialOpts::peer_id(peer).build());
+                        if peer == *self.swarm.local_peer_id()
+                            || self.peers.contains_key(&peer)
+                            || self.swarm.is_connected(&peer)
+                        {
+                            continue;
+                        }
+                        let dial = DialOpts::peer_id(peer).build();
+                        // Like bootstrap peers, retain the first route before dialing. Query
+                        // addresses may disappear from Kademlia before a failed dial is retried.
+                        let addresses = self
+                            .swarm
+                            .behaviour_mut()
+                            .kad
+                            .handle_pending_outbound_connection(
+                                dial.connection_id(),
+                                Some(peer),
+                                &[],
+                                libp2p::core::Endpoint::Dialer,
+                            )
+                            .unwrap_or_default();
+                        self.peers.entry(peer).or_insert_with(Peer::new).addresses = addresses;
+                        if let Err(error) = self.swarm.dial(dial)
+                            // A pending Kademlia dial can finish normally; only failure starts backoff.
+                            && !matches!(error, libp2p::swarm::DialError::DialPeerConditionFalse(_))
+                        {
+                            // Synchronous failures do not produce OutgoingConnectionError.
+                            self.down(peer);
                         }
                     }
                 }
