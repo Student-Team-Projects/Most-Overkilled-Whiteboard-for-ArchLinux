@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use wb_net::config::{MAGIC, MAX_DATAGRAM, VERSION};
-use wb_net::{Body, EncodeError, Inbox, Reject};
+use wb_net::{Body, EncodeError, Inbox, InboxOperations, Reject};
 
 use crate::support::config::{MAX_RANDOM, OURS, OVERHEAD};
 use crate::support::envelope::{TestPacket, TestPacketExt, packet};
