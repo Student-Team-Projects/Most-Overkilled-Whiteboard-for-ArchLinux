@@ -7,7 +7,8 @@ use futures::{AsyncReadExt, AsyncWriteExt};
 use wb_core::{PeerId, Time};
 use wb_net::{Body, Libp2pLink, LinkEvent, Packet, Reason, config::MAX_DATAGRAM};
 
-#[path = "support/config.rs"]
+#[path = "../tests/support/config.rs"]
+#[allow(dead_code)] // The manual probe uses only its scenario-specific subset of test parameters.
 mod config;
 #[path = "../tests/support/raw_endpoint.rs"]
 mod raw_endpoint;
