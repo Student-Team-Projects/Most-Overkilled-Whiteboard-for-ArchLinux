@@ -6,8 +6,7 @@ use wb_core::{Board, BoardId, Op, PeerId, TombstoneBoard, WorldPos};
 use wb_net::{BoardMsg, Body, Packet, SendError};
 
 use crate::support::config::{
-    ALICE, BOB, CAROL, LONG_STROKE_POINTS, LONG_STROKE_STEP, NET_BOARD, OTHER_BOARD, RED,
-    SEND_QUEUE, WIDTH,
+    ALICE, BOB, CAROL, LONG_STROKE_POINTS, LONG_STROKE_STEP, NET_BOARD, RED, SEND_QUEUE, WIDTH,
 };
 
 fn ops(count: u32) -> Vec<Op> {
@@ -91,18 +90,6 @@ fn a_received_op_is_passed_on_to_the_other_peers_but_not_back() {
     sync.peer_up(CAROL);
     assert!(sync.receive(BOB, &packet(NET_BOARD, op)).is_some());
     assert_eq!(sent_ops(&mut sync), vec![(CAROL, Some(op.clone()))]);
-}
-
-#[test]
-fn packets_for_another_board_and_garbage_are_ignored() {
-    let op = &ops(1)[0];
-    let mut sync = BoardSync::new(NET_BOARD);
-    sync.peer_up(BOB);
-    assert_eq!(sync.receive(BOB, &packet(OTHER_BOARD, op)), None);
-    assert_eq!(sync.receive(BOB, b"not a packet"), None);
-    sync.peer_up(CAROL);
-    assert!(sent_ops(&mut sync).is_empty());
-    assert_eq!(sync.receive(BOB, &packet(NET_BOARD, op)), Some(op.clone()));
 }
 
 #[test]

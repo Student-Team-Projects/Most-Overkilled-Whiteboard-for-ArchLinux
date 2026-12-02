@@ -24,9 +24,6 @@ pub const NET_COMMAND_QUEUE: usize = 64;
 /// Maximum delay between network maintenance ticks while no link event arrives.
 pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// Prefix hashed with a session code into the board id every peer of the session shares.
-pub const BOARD_ID_DOMAIN: &[u8] = b"wb-board-v1";
-
 /// Groups of characters in a random session code, joined by `-`.
 pub const SESSION_CODE_GROUPS: usize = 3;
 /// Characters in each group of a random session code.

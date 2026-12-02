@@ -3,12 +3,9 @@
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
-use sha2::{Digest, Sha256};
 use wb_core::{BoardId, Op, OpId, PeerId};
-use wb_net::rendezvous::SessionCode;
+use wb_net::rendezvous::{ProviderKey, SessionCode};
 use wb_net::{BoardMsg, Body, EncodeError, Packet, SendError};
-
-use crate::config::BOARD_ID_DOMAIN;
 
 type BoardPacket = Packet<Vec<u8>, Vec<u8>>;
 
@@ -42,16 +39,13 @@ impl BoardSync {
         }
     }
 
-    /// The board every peer using `code` agrees on: the first eight bytes of
-    /// SHA-256(`BOARD_ID_DOMAIN` || code). A joiner knows only the code, and the link drops
+    /// The board every peer using `code` agrees on: the first eight bytes of the code's
+    /// rendezvous key (`ProviderKey::derive`). A joiner knows only the code, and the link drops
     /// packets for any other board.
     #[must_use]
     pub fn board_id_for(code: &SessionCode) -> BoardId {
-        let mut hasher = Sha256::new();
-        hasher.update(BOARD_ID_DOMAIN);
-        hasher.update(code.as_str().as_bytes());
         let mut id = [0; 8];
-        id.copy_from_slice(&hasher.finalize()[..8]);
+        id.copy_from_slice(&ProviderKey::derive(code).as_bytes()[..8]);
         BoardId(id)
     }
 
@@ -73,18 +67,19 @@ impl BoardSync {
         Ok(())
     }
 
-    /// Takes a packet `from` a peer. Returns its op if it is one this sync has not seen, after
-    /// queueing it for every other connected peer. Returns `None` for an op already seen, a
-    /// packet for another board, a non-op message or bytes that are not a packet.
+    /// Takes a packet `from` a peer, as the link hands it over: a valid envelope for this board
+    /// (the link's inbox drops the rest). Returns its op if it is one this sync has not seen,
+    /// after queueing it for every other connected peer; `None` for an op already seen or a
+    /// message that is not an op.
     pub fn receive(&mut self, from: PeerId, bytes: &[u8]) -> Option<Op> {
         let Body::Board {
-            board,
             msg: BoardMsg::Op(op),
+            ..
         } = BoardPacket::decode(bytes).ok()?.body
         else {
             return None;
         };
-        if board != self.board || self.seen.contains(&id_of(&op)) {
+        if self.seen.contains(&id_of(&op)) {
             return None;
         }
         self.remember(id_of(&op), bytes.to_vec(), Some(from));

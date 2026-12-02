@@ -19,7 +19,6 @@ egui = { workspace = true }
 tokio = { workspace = true }
 thiserror = { workspace = true }
 getrandom = { workspace = true }
-sha2 = { workspace = true }
 if-addrs = { workspace = true }
 log = { workspace = true }
 tracing-subscriber = { workspace = true }

@@ -14,7 +14,7 @@ use tokio::{
     runtime::{Builder, Runtime},
     sync::{mpsc as tokio_mpsc, oneshot},
 };
-use wb_core::{BoardId, Op, Time};
+use wb_core::{BoardId, Op, PeerId, Time};
 use wb_net::{Libp2pLink, LinkEvent, SendError, join::JoinCommand};
 
 use crate::board_sync::BoardSync;
@@ -108,6 +108,7 @@ pub struct NetThread {
     stop: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
     thread_id: ThreadId,
+    local_peer: PeerId,
     commands: tokio_mpsc::Sender<NetCommand>,
     outbox: VecDeque<NetCommand>,
     events: mpsc::Receiver<NetEvent>,
@@ -231,7 +232,7 @@ impl NetThread {
                     interval.tick().await;
                     let now = clock.now();
                     tick(&mut link, now);
-                    if started_tx.send(Ok(now)).is_err() {
+                    if started_tx.send(Ok((now, link.local_peer_id()))).is_err() {
                         return;
                     }
                     let mut sync = BoardSync::new(board);
@@ -275,10 +276,11 @@ impl NetThread {
             })?;
         let thread_id = join.thread().id();
         match started_rx.recv() {
-            Ok(Ok(_first_tick)) => Ok(Self {
+            Ok(Ok((_first_tick, local_peer))) => Ok(Self {
                 stop: Some(stop_tx),
                 join: Some(join),
                 thread_id,
+                local_peer,
                 commands,
                 outbox: VecDeque::new(),
                 events,
@@ -292,6 +294,12 @@ impl NetThread {
                 Err(NetThreadError::Panicked)
             }
         }
+    }
+
+    /// This peer's id on the network, from the link's key; ops made here are authored by it.
+    #[must_use]
+    pub const fn local_peer_id(&self) -> PeerId {
+        self.local_peer
     }
 
     /// Returns the OS thread that owns the runtime and link.

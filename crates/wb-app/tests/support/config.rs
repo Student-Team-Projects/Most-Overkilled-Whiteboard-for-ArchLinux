@@ -105,8 +105,6 @@ pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
 pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
 /// Another remote peer.
 pub const CAROL: wb_core::PeerId = wb_core::PeerId(3);
-/// A board other than `NET_BOARD`.
-pub const OTHER_BOARD: wb_core::BoardId = wb_core::BoardId([8; 8]);
 /// Packets a test send queue takes before it reports full.
 pub const SEND_QUEUE: usize = 4;
 /// Session code of the localhost sync tests.

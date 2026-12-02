@@ -70,6 +70,9 @@ impl BoardScreen {
         let board = BoardSync::board_id_for(session.session_code());
         let started =
             NetThread::start_for_board(board, NET_LISTEN_ADDRESS, move || ui.request_repaint());
+        let me = started
+            .as_ref()
+            .map_or_else(|_| random_peer_id(), NetThread::local_peer_id);
         let (net, problem) = match started {
             Ok(mut net) => {
                 if let StartChoice::Join(join) = &session {
@@ -80,7 +83,7 @@ impl BoardScreen {
             Err(error) => (None, Some(error.to_string())),
         };
         Self {
-            model: Model::new(random_peer_id()),
+            model: Model::new(me),
             controller: PageStackController::default(),
             session,
             net,
@@ -152,6 +155,7 @@ impl BoardScreen {
     }
 }
 
+/// An id for ops made while the network thread could not start, so there is no link key.
 fn random_peer_id() -> PeerId {
     PeerId(RandomState::new().hash_one(std::process::id()))
 }
