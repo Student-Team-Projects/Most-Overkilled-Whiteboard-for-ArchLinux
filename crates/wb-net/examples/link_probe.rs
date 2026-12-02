@@ -121,12 +121,12 @@ async fn run_link(
                 if !state.redialed && reconnect_trigger.as_ref().is_some_and(|path| path.exists()) {
                     state.redialed = true;
                     link.connect(remote.ok_or("redial trigger requires remote")?)?;
-                    println!("MANUAL_REDISCOVERY ms={now} restarted listener has a NEW identity");
+                    eprintln!("MANUAL_REDISCOVERY ms={now} restarted listener has a NEW identity");
                 }
                 let next = Reason::ALL.map(|reason| link.dropped(reason));
                 if next != counts {
                     counts = next;
-                    println!("Reject wrong_magic={} unknown_version={} undecodable={} foreign_board={}", counts[0], counts[1], counts[2], counts[3]);
+                    eprintln!("Reject wrong_magic={} unknown_version={} undecodable={} foreign_board={}", counts[0], counts[1], counts[2], counts[3]);
                 }
                 if let Some(down) = state.down_ms && !state.forget_observed && now - down >= config::OBSERVE_FORGET_AFTER_MS {
                     state.forget_observed = true;
@@ -178,7 +178,7 @@ impl Scenario {
                             "send-sizes" => send(link, peer, "max", MAX_DATAGRAM)?,
                             "send-malformed" => {
                                 link.send(peer, &[0])?;
-                                println!("SENT malformed len=1");
+                                eprintln!("SENT malformed len=1");
                                 self.followup =
                                     Some((peer, now + u64::try_from(FOLLOWUP_DELAY.as_millis())?));
                             }
@@ -193,13 +193,13 @@ impl Scenario {
                 self.down_ms.get_or_insert(now);
                 if action == "expect-oversize" {
                     // Paired with raw sender's prefix-only write and observed EOF/error.
-                    println!(
+                    eprintln!(
                         "StreamResetObserved ms={now} peer={} (PeerDown after raw oversize prefix)",
                         peer.0
                     );
                 }
                 if action == "lifecycle" {
-                    println!(
+                    eprintln!(
                         "DownSend ms={now} result={:?}",
                         link.send(peer, &valid_packet(QUEUED_SIZE)?)
                     );
@@ -215,7 +215,11 @@ impl Scenario {
 
 fn send(link: &mut Link, peer: PeerId, label: &str, size: usize) -> Result<(), Failure> {
     link.send(peer, &valid_packet(size)?)?;
-    println!("SENT {label} len={size}");
+    if label == "max" {
+        println!("SENT {label} len={size}");
+    } else {
+        eprintln!("SENT {label} len={size}");
+    }
     Ok(())
 }
 
@@ -238,7 +242,7 @@ async fn raw_oversize(remote: SocketAddr, listen: SocketAddr) -> Result<(), Fail
         Some(remote),
     )
     .await?;
-    println!("RAW_LISTEN {}", raw.addr);
+    eprintln!("RAW_LISTEN {}", raw.addr);
     let mut stream = tokio::time::timeout(HANDSHAKE_WAIT, raw.incoming.recv())
         .await?
         .ok_or("raw driver stopped")?;
@@ -246,10 +250,10 @@ async fn raw_oversize(remote: SocketAddr, listen: SocketAddr) -> Result<(), Fail
     let length = u16::try_from(MAX_DATAGRAM + 1)?;
     stream.write_all(&length.to_be_bytes()).await?;
     stream.flush().await?;
-    println!("RAW_OVERSIZE prefix={length} body_bytes=0");
+    eprintln!("RAW_OVERSIZE prefix={length} body_bytes=0");
     let result = tokio::time::timeout(HANDSHAKE_WAIT, stream.read(&mut [0])).await?;
     match result {
-        Ok(0) | Err(_) => println!("RawStreamClosed result={result:?}"),
+        Ok(0) | Err(_) => eprintln!("RawStreamClosed result={result:?}"),
         Ok(_) => return Err("oversize stream remained readable".into()),
     }
     drop(stream);
@@ -288,6 +292,6 @@ async fn wait_raw_ready(stream: &mut raw_endpoint::Wire) -> Result<(), Failure> 
         Ok::<_, Failure>(())
     })
     .await??;
-    println!("RAW_READY receiver_announced=true");
+    eprintln!("RAW_READY receiver_announced=true");
     Ok(())
 }
