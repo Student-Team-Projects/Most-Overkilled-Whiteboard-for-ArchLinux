@@ -58,8 +58,9 @@ flowchart LR
     simcore <--> chaos["Sim Link: loss · duplication · reordering · partitions"]
 ```
 
-GUI and net thread use bounded `tokio::sync::mpsc` channels in both directions. The UI uses
-`try_send` and never blocks; on a full channel it drops and logs, and calls `try_recv` each frame.
+GUI and net thread use bounded `tokio::sync::mpsc` channels in both directions. The UI never
+blocks: board operations wait in a bounded outbox and are retried until the net thread accepts
+them; G21 (#21) sets the outbox limit. The UI calls `try_recv` each frame.
 Net events wake the UI with egui `request_repaint`. Tokio owns the swarm and drives timers,
 `AntiEntropy` cadence, and `RejectLog::tick`. It supplies
 `now` to the core; the core never awaits. The GUI remains on its own thread. Simulation exercises

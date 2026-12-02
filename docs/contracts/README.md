@@ -37,9 +37,9 @@ the rest; version 1 is the initial format and every wire change, including the s
 it. Only one version is supported at a time, with no negotiation (ADR 0021).
 
 The envelope conformance suite uses injected time to verify separate exact invalid-envelope
-counters for `WrongMagic`, `UnknownVersion`, `Undecodable`, and `ForeignBoard`; log lines only on
-tick, the first on the first tick after a drop; per-reason 10-second throttling with correct
-“+N more” counts over several intervals; and version-mismatch logs that include both versions (ADR 0021).
+counters for `WrongMagic`, `UnknownVersion`, `Undecodable`, and `ForeignBoard`; immediate first
+logs per reason; per-reason 10-second throttling and correct “+N more” counts over several intervals;
+and version-mismatch logs that include both versions (ADR 0021).
 
 Coordinate rule: every coordinate computation is `i64`; `i32` exists only as decoded offsets.
 
