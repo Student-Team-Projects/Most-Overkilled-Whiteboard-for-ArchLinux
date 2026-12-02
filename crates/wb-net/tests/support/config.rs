@@ -72,3 +72,8 @@ pub const BEFORE_FORGET: wb_core::Time = wb_core::Time(119_999);
 pub const FORGET_AT: wb_core::Time = wb_core::Time(120_000);
 /// Even a much later tick must not retry a forgotten peer.
 pub const AFTER_FORGET: wb_core::Time = wb_core::Time(180_000);
+
+/// Completed raw-peer streams waiting for a consumer.
+pub const RAW_STREAM_CAPACITY: usize = 1;
+/// Pending raw-peer disconnect commands.
+pub const RAW_COMMAND_CAPACITY: usize = 1;
