@@ -1,11 +1,16 @@
 //! The whiteboard desktop application.
 
-use std::hash::{BuildHasher, RandomState};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+//!
+//! `--logs` prints logs to stderr, filtered by `RUST_LOG` (default: `DEFAULT_LOG_FILTER`).
 
+use std::hash::{BuildHasher, RandomState};
+use std::net::SocketAddr;
+
+use tracing_subscriber::EnvFilter;
 use wb_app::board_sync::BoardSync;
 use wb_app::config::{
-    INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, ROUTE_PROBE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
+    DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, TOOLBAR_WIDTH_PX,
+    TOOLTIP_DELAY_SECONDS,
 };
 use wb_app::controller::{Controller, PageStackController};
 use wb_app::local_board::LocalBoard;
@@ -89,7 +94,13 @@ impl BoardScreen {
         let Some(net) = &self.net else { return };
         while let Some(event) = net.try_recv() {
             match event {
-                NetEvent::Listening(address) => self.address = Some(reachable_on_lan(address)),
+                NetEvent::Listening(listening) => {
+                    self.address =
+                        wb_app::lan::local_ip().map(|ip| SocketAddr::new(ip, listening.port()));
+                    if self.address.is_none() {
+                        self.problem = Some("no local network address found".to_owned());
+                    }
+                }
                 NetEvent::Peers(count) => self.peers = count,
                 NetEvent::RemoteOp(op) => self.model.board.apply_remote(op),
                 NetEvent::Failed(reason) => self.problem = Some(reason),
@@ -141,24 +152,6 @@ impl BoardScreen {
     }
 }
 
-/// `listening` with a wildcard or loopback IP replaced by this machine's address on the network it
-/// routes through, so a peer on the same LAN can dial it; loopback when there is no route. On a
-/// wildcard listener the link reports the first interface's address, often loopback, but the
-/// port is the same on every interface. Connecting a UDP socket only picks the interface; nothing
-/// is sent.
-fn reachable_on_lan(listening: SocketAddr) -> SocketAddr {
-    if !(listening.ip().is_unspecified() || listening.ip().is_loopback()) {
-        return listening;
-    }
-    let ip = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
-        .and_then(|socket| {
-            socket.connect(ROUTE_PROBE)?;
-            socket.local_addr()
-        })
-        .map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |address| address.ip());
-    SocketAddr::new(ip, listening.port())
-}
-
 fn random_peer_id() -> PeerId {
     PeerId(RandomState::new().hash_one(std::process::id()))
 }
@@ -170,7 +163,23 @@ fn show_tooltips_while_pointer_moves(context: &egui::Context) {
     });
 }
 
+/// With `--logs` among the arguments, prints the logs of every crate, libp2p's too, to stderr.
+fn print_logs_if_asked() {
+    if !std::env::args()
+        .skip(1)
+        .any(|argument| argument == "--logs")
+    {
+        return;
+    }
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER));
+    if let Err(error) = tracing_subscriber::fmt().with_env_filter(filter).try_init() {
+        eprintln!("logs not available: {error}");
+    }
+}
+
 fn main() -> eframe::Result {
+    print_logs_if_asked();
     eframe::run_native(
         "Most Overkilled Whiteboard",
         eframe::NativeOptions {

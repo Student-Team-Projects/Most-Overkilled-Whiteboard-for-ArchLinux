@@ -13,6 +13,11 @@ pub const ROUTE_PROBE: std::net::SocketAddr = std::net::SocketAddr::new(
     9,
 );
 
+/// What `--logs` prints when `RUST_LOG` is not set: info level and up, our net thread at debug,
+/// without the graphics backend's start-up probing (wgpu reports every missing Vulkan driver as
+/// an error before it falls back).
+pub const DEFAULT_LOG_FILTER: &str = "info,wb_app=debug,wgpu_hal=off,wgpu_core=warn";
+
 /// Commands the network thread queues before the app keeps the rest in its outbox.
 pub const NET_COMMAND_QUEUE: usize = 64;
 

@@ -15,7 +15,7 @@ use tokio::{
     sync::{mpsc as tokio_mpsc, oneshot},
 };
 use wb_core::{BoardId, Op, Time};
-use wb_net::{Libp2pLink, LinkEvent, join::JoinCommand};
+use wb_net::{Libp2pLink, LinkEvent, SendError, join::JoinCommand};
 
 use crate::board_sync::BoardSync;
 use crate::config::{NET_COMMAND_QUEUE, NET_TICK_INTERVAL};
@@ -235,6 +235,11 @@ impl NetThread {
                         return;
                     }
                     let mut sync = BoardSync::new(board);
+                    log::info!(
+                        "listening on port {} as {:?}",
+                        link.listen_addr().port(),
+                        link.local_peer_id()
+                    );
                     let _ = events_tx.send(NetEvent::Listening(link.listen_addr()));
                     wake();
                     loop {
@@ -254,7 +259,17 @@ impl NetThread {
                             }
                             _ = interval.tick() => tick(&mut link, clock.now()),
                         }
-                        sync.flush(|peer, bytes| link.send(peer, bytes));
+                        sync.flush(|peer, bytes| {
+                            let sent = link.send(peer, bytes);
+                            match &sent {
+                                Ok(()) => log::debug!("sent {} bytes to {peer:?}", bytes.len()),
+                                Err(SendError::TooBig) => {
+                                    log::warn!("op to {peer:?} dropped: {}", SendError::TooBig);
+                                }
+                                Err(error) => log::debug!("send to {peer:?} waits: {error}"),
+                            }
+                            sent
+                        });
                     }
                 });
             })?;
@@ -353,28 +368,52 @@ fn sync_link_event(sync: &mut BoardSync, event: LinkEvent) -> Option<NetEvent> {
     match event {
         LinkEvent::PeerUp(peer) => {
             sync.peer_up(peer);
+            log::info!("{peer:?} connected; {} peers", sync.peer_count());
             Some(NetEvent::Peers(sync.peer_count()))
         }
         LinkEvent::PeerDown(peer) => {
             sync.peer_down(peer);
+            log::info!("{peer:?} disconnected; {} peers", sync.peer_count());
             Some(NetEvent::Peers(sync.peer_count()))
         }
-        LinkEvent::Received(peer, bytes) => sync.receive(peer, &bytes).map(NetEvent::RemoteOp),
+        LinkEvent::Received(peer, bytes) => {
+            let op = sync.receive(peer, &bytes);
+            match &op {
+                Some(op) => log::debug!("new op from {peer:?}: {}", op_kind(op)),
+                None => log::debug!("{} bytes from {peer:?}: known op or not one", bytes.len()),
+            }
+            op.map(NetEvent::RemoteOp)
+        }
     }
 }
 
 fn run_command(link: &mut Link, sync: &mut BoardSync, command: NetCommand) -> Option<NetEvent> {
     let failure = match command {
-        NetCommand::Join(join) => link
-            .join_session(join.session_code(), join.address())
-            .err()
-            .map(|error| format!("cannot join: {error}")),
-        NetCommand::Publish(op) => sync
-            .publish(&op)
-            .err()
-            .map(|error| format!("op not sent: {error}")),
+        NetCommand::Join(join) => {
+            log::info!("joining a session, dialing {:?}", join.address());
+            link.join_session(join.session_code(), join.address())
+                .err()
+                .map(|error| format!("cannot join: {error}"))
+        }
+        NetCommand::Publish(op) => {
+            log::debug!("publishing a local {}", op_kind(&op));
+            sync.publish(&op)
+                .err()
+                .map(|error| format!("op not sent: {error}"))
+        }
     };
+    if let Some(failure) = &failure {
+        log::warn!("{failure}");
+    }
     failure.map(NetEvent::Failed)
+}
+
+fn op_kind(op: &Op) -> &'static str {
+    match op {
+        Op::Add(_) => "stroke",
+        Op::Erase { .. } => "erase",
+        Op::AddPage { .. } => "page",
+    }
 }
 
 // R2 exception: construction placement and tick dispatch need the private operation seam.

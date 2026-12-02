@@ -5,6 +5,7 @@ mod camera;
 mod conformance;
 mod controller;
 mod eraser;
+mod lan;
 mod local_board;
 mod net_sync;
 mod net_thread;

@@ -6,6 +6,7 @@ pub mod camera;
 pub mod config;
 pub mod controller;
 pub mod eraser_utils;
+pub mod lan;
 pub mod local_board;
 pub mod model;
 pub mod net_thread;
