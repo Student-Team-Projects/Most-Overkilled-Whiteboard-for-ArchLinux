@@ -42,6 +42,43 @@ pub enum JoinAddress {
     Multiaddr(QuicMultiaddr),
 }
 
+impl JoinAddress {
+    /// Parses an IP socket address or IP/UDP/QUIC v1 multiaddr.
+    ///
+    /// Socket addresses are normalized to a QUIC multiaddr.
+    ///
+    /// # Errors
+    ///
+    /// Returns `JoinError::InvalidAddress` if the value is not a supported address.
+    pub fn parse(value: &str) -> Result<Self, JoinError> {
+        if value.starts_with('/') {
+            return QuicMultiaddr::parse(value).map(Self::Multiaddr);
+        }
+        let (host, port) = if let Some(bracketed) = value.strip_prefix('[') {
+            let (host, port) = bracketed
+                .split_once("]:")
+                .ok_or(JoinError::InvalidAddress)?;
+            let ip = IpAddr::from_str(host).map_err(|_| JoinError::InvalidAddress)?;
+            if !ip.is_ipv6() {
+                return Err(JoinError::InvalidAddress);
+            }
+            (ip, parse_port(port)?)
+        } else {
+            let (host, port) = value.split_once(':').ok_or(JoinError::InvalidAddress)?;
+            let ip = IpAddr::from_str(host).map_err(|_| JoinError::InvalidAddress)?;
+            if !ip.is_ipv4() {
+                return Err(JoinError::InvalidAddress);
+            }
+            (ip, parse_port(port)?)
+        };
+        let multiaddr = match host {
+            IpAddr::V4(ip) => format!("/ip4/{ip}/udp/{port}/quic-v1"),
+            IpAddr::V6(ip) => format!("/ip6/{ip}/udp/{port}/quic-v1"),
+        };
+        QuicMultiaddr::parse(&multiaddr).map(Self::Multiaddr)
+    }
+}
+
 /// Parsed `join <code> [ip:port | multiaddr]` command.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JoinCommand {
@@ -67,7 +104,7 @@ impl JoinCommand {
         }
         let code = words.next().ok_or(JoinError::MissingCode)?;
         let session_code = SessionCode::new(code).map_err(|_| JoinError::InvalidCode)?;
-        let address = words.next().map(parse_address).transpose()?;
+        let address = words.next().map(JoinAddress::parse).transpose()?;
         if words.next().is_some() {
             return Err(JoinError::InvalidCommand);
         }
@@ -106,34 +143,6 @@ pub enum JoinError {
     /// DNS endpoints are unsupported and return this error too.
     #[error("address must be an IP socket address or IP/UDP/QUIC v1 multiaddr")]
     InvalidAddress,
-}
-
-fn parse_address(value: &str) -> Result<JoinAddress, JoinError> {
-    if value.starts_with('/') {
-        return QuicMultiaddr::parse(value).map(JoinAddress::Multiaddr);
-    }
-    let (host, port) = if let Some(bracketed) = value.strip_prefix('[') {
-        let (host, port) = bracketed
-            .split_once("]:")
-            .ok_or(JoinError::InvalidAddress)?;
-        let ip = IpAddr::from_str(host).map_err(|_| JoinError::InvalidAddress)?;
-        if !ip.is_ipv6() {
-            return Err(JoinError::InvalidAddress);
-        }
-        (ip, parse_port(port)?)
-    } else {
-        let (host, port) = value.split_once(':').ok_or(JoinError::InvalidAddress)?;
-        let ip = IpAddr::from_str(host).map_err(|_| JoinError::InvalidAddress)?;
-        if !ip.is_ipv4() {
-            return Err(JoinError::InvalidAddress);
-        }
-        (ip, parse_port(port)?)
-    };
-    let multiaddr = match host {
-        IpAddr::V4(ip) => format!("/ip4/{ip}/udp/{port}/quic-v1"),
-        IpAddr::V6(ip) => format!("/ip6/{ip}/udp/{port}/quic-v1"),
-    };
-    QuicMultiaddr::parse(&multiaddr).map(JoinAddress::Multiaddr)
 }
 
 fn parse_port(value: &str) -> Result<u16, JoinError> {

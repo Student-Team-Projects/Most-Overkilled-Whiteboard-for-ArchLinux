@@ -121,3 +121,8 @@ pub const INITIAL_TRACE_SPAN: u64 = 1;
 pub const KADEMLIA_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_millis(900);
 /// Maximum observation window for the retried bootstrap dial.
 pub const BOOTSTRAP_RETRY_OBSERVATION: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Completed raw-peer streams waiting for a consumer.
+pub const RAW_STREAM_CAPACITY: usize = 1;
+/// Pending raw-peer disconnect commands.
+pub const RAW_COMMAND_CAPACITY: usize = 1;
