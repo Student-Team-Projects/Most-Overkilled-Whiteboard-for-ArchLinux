@@ -33,6 +33,8 @@ protocol state; adapter lifecycle is surfaced through `Link`.
 
 ## Connection order
 
-Direct dial; if AutoNAT reports private, reserve a relay; attempt DCUtR upgrade; stay on relay if
-DCUtR fails. Configuration includes the homelab node and public Amino bootstrap nodes.
+Direct dial; when a relay is configured, reserve it immediately without waiting for AutoNAT, then
+attempt DCUtR upgrade; stay on relay if DCUtR fails (ADR 0034). The devnet proof distinguishes
+direct from `/p2p-circuit` using a private LinkPath debug/test signal, not a `wb-core` API.
+Configuration includes the homelab node and public Amino bootstrap nodes.
 Without the homelab, Amino DHT and manual join remain available, but relay does not.

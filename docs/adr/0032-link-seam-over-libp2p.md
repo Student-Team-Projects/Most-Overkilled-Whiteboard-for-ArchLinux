@@ -2,6 +2,9 @@
 
 Status: accepted · 2026-11-16 · amends ADR 0003, 0004, 0006, 0019, 0021, 0025, 0031
 
+Amended by ADR 0034 (2026-12-02): relay reservation timing, relay ownership/configuration,
+and the private devnet path signal are specified there.
+
 - **Decision:**
   1. **Seam:** `Link` replaces `Transport`. `send(peer, bytes)` is best-effort and accepts at most
      1200 bytes. Events are `Received(peer, message)`, `PeerUp(peer)`, and `PeerDown(peer)`; the
@@ -22,7 +25,7 @@ Status: accepted · 2026-11-16 · amends ADR 0003, 0004, 0006, 0019, 0021, 0025,
      and up/down events. Test the real libp2p adapter only in the ADR 0017 devnet integration:
      direct, DCUtR, and relay paths.
   6. **Bootstrap and relay:** the homelab Kademlia bootstrap and Circuit Relay v2 address live
-     only in a user config file (TOML in the user config directory, e.g. `bootstrap = ["<multiaddr>"]`); it is never committed to the repo. The devnet supplies its own config file. With no user config file, use Amino bootstrap and manual join only; there is no relay. Connect order: direct dial; if AutoNAT says private, reserve a relay; attempt DCUtR upgrade; stay on relay if upgrade fails.
+     only in a user config file (TOML in the user config directory, e.g. `bootstrap = ["<multiaddr>"]`); it is never committed to the repo. The devnet supplies its own config file. With no user config file, use Amino bootstrap and manual join only; there is no relay. Connect order and relay proof are amended by ADR 0034.
   7. **Rendezvous:** the Kademlia provider key is
      `SHA-256("wb-rendezvous-v1" || session_code)`. Never publish or log the code. The code is
      needed to find and address the right board; it is not admission control. Admission checking is

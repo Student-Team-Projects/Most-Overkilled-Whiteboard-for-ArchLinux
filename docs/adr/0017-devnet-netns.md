@@ -5,6 +5,9 @@ Status: accepted · 2026-10-14
 Amended by ADR 0032 (2026-11-16): devnet provides bridge and NAT scenarios in network
 namespaces. Relay and DCUtR scenarios are planned for G30 (T22.4–T22.6).
 
+Amended by ADR 0034 (2026-12-02): devnet supplies its relay config and proves direct versus relayed
+paths with a private test signal.
+
 - **Context:** the other team's virtual network will be usable late in the semester; we need several
   "devices" with real networking from M1.
 - **Decision:** `scripts/devnet.sh` creates N network namespaces on one bridge — each instance gets its
