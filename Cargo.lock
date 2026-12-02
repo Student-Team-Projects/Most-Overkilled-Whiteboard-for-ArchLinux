@@ -5584,6 +5584,7 @@ dependencies = [
  "egui",
  "getrandom 0.3.4",
  "proptest",
+ "sha2",
  "thiserror 2.0.21",
  "tokio",
  "wb-core",

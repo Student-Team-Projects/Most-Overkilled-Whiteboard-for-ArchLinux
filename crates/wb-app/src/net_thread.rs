@@ -1,6 +1,7 @@
 //! Dedicated ownership boundary for the concrete network link.
 
 use std::{
+    collections::VecDeque,
     io::{self, Write},
     net::SocketAddr,
     sync::mpsc,
@@ -11,13 +12,38 @@ use std::{
 use thiserror::Error;
 use tokio::{
     runtime::{Builder, Runtime},
-    sync::oneshot,
+    sync::{mpsc as tokio_mpsc, oneshot},
 };
-use wb_core::BoardId;
-use wb_core::Time;
-use wb_net::Libp2pLink;
+use wb_core::{BoardId, Op, Time};
+use wb_net::{Libp2pLink, LinkEvent, join::JoinCommand};
 
-use crate::config::NET_TICK_INTERVAL;
+use crate::board_sync::BoardSync;
+use crate::config::{NET_COMMAND_QUEUE, NET_TICK_INTERVAL};
+
+type Link = Libp2pLink<Vec<u8>, Vec<u8>>;
+
+/// What the app asks of the network thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetCommand {
+    /// Join the session: dial the address if one is given and look the code up on the DHT.
+    Join(JoinCommand),
+    /// Send an op made on this peer to every connected peer, and to every peer that connects
+    /// later.
+    Publish(Op),
+}
+
+/// What the network thread tells the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetEvent {
+    /// The link listens on this address; port 0 was replaced by the port the OS chose.
+    Listening(SocketAddr),
+    /// This many peers are connected now.
+    Peers(usize),
+    /// An op from another peer, not seen before.
+    RemoteOp(Op),
+    /// A command could not be carried out, and why.
+    Failed(String),
+}
 
 /// Errors while starting or stopping the network thread.
 #[derive(Debug, Error)]
@@ -73,11 +99,18 @@ impl Default for ElapsedTime {
     }
 }
 
-/// Owns the dedicated thread that constructs and polls the network link.
+/// Owns the dedicated thread that constructs and polls the network link and keeps one board in
+/// sync over it (`BoardSync`).
+///
+/// The app talks to it without blocking: `send` queues a command, and commands the thread has no
+/// room for wait in an outbox here until `flush`; `try_recv` takes the next event.
 pub struct NetThread {
     stop: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
     thread_id: ThreadId,
+    commands: tokio_mpsc::Sender<NetCommand>,
+    outbox: VecDeque<NetCommand>,
+    events: mpsc::Receiver<NetEvent>,
 }
 
 impl NetThread {
@@ -89,10 +122,31 @@ impl NetThread {
     /// # Errors
     /// Returns a thread, runtime, or link construction error.
     pub fn start(board: BoardId, listen: SocketAddr) -> Result<Self, NetThreadError> {
+        Self::start_for_board(board, listen, || {})
+    }
+
+    /// Starts a network thread for `board` that calls `wake` after each event it sends, so a
+    /// UI can repaint.
+    ///
+    /// # Errors
+    /// Returns a thread, runtime, or link construction error.
+    pub fn start_for_board<W>(
+        board: BoardId,
+        listen: SocketAddr,
+        wake: W,
+    ) -> Result<Self, NetThreadError>
+    where
+        W: Fn() + Send + 'static,
+    {
         let start = Instant::now();
-        Self::start_with_time_source(board, listen, move || {
-            u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
-        })
+        Self::spawn(
+            board,
+            listen,
+            move || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+            || Builder::new_current_thread().enable_all().build(),
+            Libp2pLink::tick,
+            wake,
+        )
     }
 
     /// Starts the link with an injected monotonic elapsed-time source.
@@ -125,16 +179,35 @@ impl NetThread {
         listen: SocketAddr,
         source: F,
         build_runtime: R,
-        mut tick: T,
+        tick: T,
     ) -> Result<Self, NetThreadError>
     where
         F: FnMut() -> u64 + Send + 'static,
         R: FnOnce() -> io::Result<Runtime> + Send + 'static,
-        T: FnMut(&mut Libp2pLink<Vec<u8>, Vec<u8>>, Time) + Send + 'static,
+        T: FnMut(&mut Link, Time) + Send + 'static,
+    {
+        Self::spawn(board, listen, source, build_runtime, tick, || {})
+    }
+
+    fn spawn<F, R, T, W>(
+        board: BoardId,
+        listen: SocketAddr,
+        source: F,
+        build_runtime: R,
+        mut tick: T,
+        wake: W,
+    ) -> Result<Self, NetThreadError>
+    where
+        F: FnMut() -> u64 + Send + 'static,
+        R: FnOnce() -> io::Result<Runtime> + Send + 'static,
+        T: FnMut(&mut Link, Time) + Send + 'static,
+        W: Fn() + Send + 'static,
     {
         let mut clock = ElapsedTime::with_source(source);
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (stop_tx, mut stop_rx) = oneshot::channel();
+        let (commands, mut commands_rx) = tokio_mpsc::channel(NET_COMMAND_QUEUE);
+        let (events_tx, events) = mpsc::channel();
         let join = thread::Builder::new()
             .name("wb-net".to_owned())
             .spawn(move || {
@@ -145,7 +218,7 @@ impl NetThread {
                         return;
                     }
                 };
-                let link = runtime.block_on(Libp2pLink::<Vec<u8>, Vec<u8>>::new(board, listen));
+                let link = runtime.block_on(Link::new(board, listen));
                 let mut link = match link {
                     Ok(link) => link,
                     Err(error) => {
@@ -161,12 +234,27 @@ impl NetThread {
                     if started_tx.send(Ok(now)).is_err() {
                         return;
                     }
+                    let mut sync = BoardSync::new(board);
+                    let _ = events_tx.send(NetEvent::Listening(link.listen_addr()));
+                    wake();
                     loop {
                         tokio::select! {
                             _ = &mut stop_rx => break,
-                            _ = link.next_event() => {},
+                            event = link.next_event() => {
+                                if let Some(event) = sync_link_event(&mut sync, event) {
+                                    let _ = events_tx.send(event);
+                                    wake();
+                                }
+                            }
+                            Some(command) = commands_rx.recv() => {
+                                if let Some(event) = run_command(&mut link, &mut sync, command) {
+                                    let _ = events_tx.send(event);
+                                    wake();
+                                }
+                            }
                             _ = interval.tick() => tick(&mut link, clock.now()),
                         }
+                        sync.flush(|peer, bytes| link.send(peer, bytes));
                     }
                 });
             })?;
@@ -176,6 +264,9 @@ impl NetThread {
                 stop: Some(stop_tx),
                 join: Some(join),
                 thread_id,
+                commands,
+                outbox: VecDeque::new(),
+                events,
             }),
             Ok(Err(error)) => {
                 let _ = join.join();
@@ -192,6 +283,34 @@ impl NetThread {
     #[must_use]
     pub const fn thread_id(&self) -> ThreadId {
         self.thread_id
+    }
+
+    /// Queues `command` behind any still in the outbox, then `flush`es. Never blocks.
+    pub fn send(&mut self, command: NetCommand) {
+        self.outbox.push_back(command);
+        self.flush();
+    }
+
+    /// Hands the outbox to the network thread, oldest first, until its queue is full; the rest
+    /// waits for the next call. Call it every frame. Commands are dropped only once the thread
+    /// has stopped.
+    pub fn flush(&mut self) {
+        while let Some(command) = self.outbox.pop_front() {
+            match self.commands.try_send(command) {
+                Ok(()) => {}
+                Err(tokio_mpsc::error::TrySendError::Full(command)) => {
+                    self.outbox.push_front(command);
+                    break;
+                }
+                Err(tokio_mpsc::error::TrySendError::Closed(_)) => self.outbox.clear(),
+            }
+        }
+    }
+
+    /// The next event from the network thread, if one is waiting. Never blocks.
+    #[must_use]
+    pub fn try_recv(&self) -> Option<NetEvent> {
+        self.events.try_recv().ok()
     }
 
     /// Requests shutdown and joins the network thread.
@@ -228,6 +347,34 @@ impl Drop for NetThread {
             );
         }
     }
+}
+
+fn sync_link_event(sync: &mut BoardSync, event: LinkEvent) -> Option<NetEvent> {
+    match event {
+        LinkEvent::PeerUp(peer) => {
+            sync.peer_up(peer);
+            Some(NetEvent::Peers(sync.peer_count()))
+        }
+        LinkEvent::PeerDown(peer) => {
+            sync.peer_down(peer);
+            Some(NetEvent::Peers(sync.peer_count()))
+        }
+        LinkEvent::Received(peer, bytes) => sync.receive(peer, &bytes).map(NetEvent::RemoteOp),
+    }
+}
+
+fn run_command(link: &mut Link, sync: &mut BoardSync, command: NetCommand) -> Option<NetEvent> {
+    let failure = match command {
+        NetCommand::Join(join) => link
+            .join_session(join.session_code(), join.address())
+            .err()
+            .map(|error| format!("cannot join: {error}")),
+        NetCommand::Publish(op) => sync
+            .publish(&op)
+            .err()
+            .map(|error| format!("op not sent: {error}")),
+    };
+    failure.map(NetEvent::Failed)
 }
 
 // R2 exception: construction placement and tick dispatch need the private operation seam.

@@ -5,7 +5,7 @@ mod simple;
 pub use simple::SimpleLocalBoard;
 
 use egui::Painter;
-use wb_core::{Board, CodecError, Rgba, WorldPos};
+use wb_core::{Board, CodecError, Op, Rgba, WorldPos};
 
 use crate::camera::Camera;
 
@@ -40,6 +40,14 @@ pub trait LocalBoard {
     /// Erases, whole, every visible stroke that comes within `reach` world units of `centre`
     /// (ADR 0002).
     fn erase_touched(&mut self, centre: WorldPos, reach: u32);
+
+    /// The ops made on this board since the last call, oldest first, for sending to other peers.
+    /// Ops from `apply_remote` are not among them.
+    fn take_local_ops(&mut self) -> Vec<Op>;
+
+    /// Applies `op` from another peer and keeps the index, cache and picture in step, as a local
+    /// change would. Duplicates and ops in any order are fine (the replica's `apply`).
+    fn apply_remote(&mut self, op: Op);
 
     /// Paints the board into `painter` as `camera` shows it.
     fn paint(&mut self, painter: &Painter, camera: &impl Camera);

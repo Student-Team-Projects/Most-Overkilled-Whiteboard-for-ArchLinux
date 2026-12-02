@@ -25,6 +25,7 @@ pub struct SimpleLocalBoard {
     codec: Raw,
     cache: DecodeAll<Raw>,
     renderer: Naive,
+    local_ops: Vec<Op>,
 }
 
 impl SimpleLocalBoard {
@@ -38,6 +39,7 @@ impl SimpleLocalBoard {
             codec: Raw,
             cache: DecodeAll::new(Raw),
             renderer: Naive,
+            local_ops: Vec::new(),
         }
     }
 }
@@ -67,7 +69,9 @@ impl LocalBoard for SimpleLocalBoard {
             .collect::<Result<Vec<_>, CodecError>>()?;
         for (piece, bbox) in pieces.into_iter().zip(bounds) {
             let stamp = self.board.stamp(self.me);
-            self.board.apply(Op::add(stamp, color, width, piece, bbox));
+            let op = Op::add(stamp, color, width, piece, bbox);
+            self.local_ops.push(op.clone());
+            self.board.apply(op);
             self.index.insert(stamp.id, bbox);
             self.renderer.invalidate(bbox);
         }
@@ -77,7 +81,9 @@ impl LocalBoard for SimpleLocalBoard {
     fn add_page(&mut self) {
         let stamp = self.board.stamp(self.me);
         let count = self.board.page_count().saturating_add(1);
-        self.board.apply(Op::add_page(stamp, count));
+        let op = Op::add_page(stamp, count);
+        self.local_ops.push(op.clone());
+        self.board.apply(op);
     }
 
     fn erase_touched(&mut self, centre: WorldPos, reach: u32) {
@@ -105,10 +111,46 @@ impl LocalBoard for SimpleLocalBoard {
         }
         for (target, bbox) in touched {
             let stamp = self.board.stamp(self.me);
-            self.board.apply(Op::erase(stamp, target));
+            let op = Op::erase(stamp, target);
+            self.local_ops.push(op.clone());
+            self.board.apply(op);
             self.index.remove(target);
             self.cache.forget(target);
             self.renderer.invalidate(bbox);
+        }
+    }
+
+    fn take_local_ops(&mut self) -> Vec<Op> {
+        std::mem::take(&mut self.local_ops)
+    }
+
+    fn apply_remote(&mut self, op: Op) {
+        match &op {
+            Op::Add(stroke) => {
+                let (id, bbox) = (stroke.id, stroke.bbox);
+                if self.board.apply(op) {
+                    self.index.insert(id, bbox);
+                    self.renderer.invalidate(bbox);
+                }
+            }
+            Op::Erase { target, .. } => {
+                let target = *target;
+                let bbox = self
+                    .board
+                    .visible()
+                    .find(|stroke| stroke.id == target)
+                    .map(|stroke| stroke.bbox);
+                if self.board.apply(op) {
+                    self.index.remove(target);
+                    self.cache.forget(target);
+                    if let Some(bbox) = bbox {
+                        self.renderer.invalidate(bbox);
+                    }
+                }
+            }
+            Op::AddPage { .. } => {
+                self.board.apply(op);
+            }
         }
     }
 

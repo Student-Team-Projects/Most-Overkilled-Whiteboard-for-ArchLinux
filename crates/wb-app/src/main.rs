@@ -1,12 +1,19 @@
 //! The whiteboard desktop application.
 
 use std::hash::{BuildHasher, RandomState};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 
-use wb_app::config::{INITIAL_WINDOW_SIZE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS};
+use wb_app::board_sync::BoardSync;
+use wb_app::config::{
+    INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, ROUTE_PROBE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
+};
 use wb_app::controller::{Controller, PageStackController};
+use wb_app::local_board::LocalBoard;
 use wb_app::model::Model;
+use wb_app::net_thread::{NetCommand, NetEvent, NetThread};
 use wb_app::start_menu::{StartChoice, StartMenu};
 use wb_app::view;
+use wb_app::view::action_bar::SessionStatus;
 use wb_app::view::start_menu::MenuAction;
 use wb_core::PeerId;
 
@@ -28,7 +35,8 @@ impl eframe::App for App {
                     None => None,
                 };
                 if let Some(choice) = choice {
-                    *self = Self::Board(Box::new(BoardScreen::new(choice)));
+                    let wake = ui.ctx().clone();
+                    *self = Self::Board(Box::new(BoardScreen::new(choice, wake)));
                 }
             }
             Self::Board(board) => {
@@ -44,22 +52,70 @@ struct BoardScreen {
     model: Model,
     controller: PageStackController,
     session: StartChoice,
+    net: Option<NetThread>,
+    address: Option<SocketAddr>,
+    peers: usize,
+    problem: Option<String>,
 }
 
 impl BoardScreen {
-    fn new(session: StartChoice) -> Self {
+    /// Opens the board and starts its network thread, which repaints `ui` on every event. A
+    /// join starts right away.
+    fn new(session: StartChoice, ui: egui::Context) -> Self {
+        let board = BoardSync::board_id_for(session.session_code());
+        let started =
+            NetThread::start_for_board(board, NET_LISTEN_ADDRESS, move || ui.request_repaint());
+        let (net, problem) = match started {
+            Ok(mut net) => {
+                if let StartChoice::Join(join) = &session {
+                    net.send(NetCommand::Join(join.clone()));
+                }
+                (Some(net), None)
+            }
+            Err(error) => (None, Some(error.to_string())),
+        };
         Self {
             model: Model::new(random_peer_id()),
             controller: PageStackController::default(),
             session,
+            net,
+            address: None,
+            peers: 0,
+            problem,
         }
+    }
+
+    fn take_network_events(&mut self) {
+        let Some(net) = &self.net else { return };
+        while let Some(event) = net.try_recv() {
+            match event {
+                NetEvent::Listening(address) => self.address = Some(reachable_on_lan(address)),
+                NetEvent::Peers(count) => self.peers = count,
+                NetEvent::RemoteOp(op) => self.model.board.apply_remote(op),
+                NetEvent::Failed(reason) => self.problem = Some(reason),
+            }
+        }
+    }
+
+    fn publish_local_ops(&mut self) {
+        let Some(net) = &mut self.net else { return };
+        for op in self.model.board.take_local_ops() {
+            net.send(NetCommand::Publish(op));
+        }
+        net.flush();
     }
 
     /// Shows the board for one frame; returns whether the user asked to go back to the start menu.
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) -> bool {
-        let session_code = self.session.session_code();
+        self.take_network_events();
+        let status = SessionStatus {
+            code: self.session.session_code(),
+            address: self.address,
+            peers: self.peers,
+            problem: self.problem.as_deref(),
+        };
         let back_to_menu = egui::Panel::top("actions")
-            .show(ui, |ui| view::action_bar::show(ui, session_code))
+            .show(ui, |ui| view::action_bar::show(ui, &status))
             .inner;
         let toolbar_commands = egui::Panel::left("toolbar")
             .resizable(false)
@@ -80,8 +136,25 @@ impl BoardScreen {
             self.controller.handle_canvas_input(&mut self.model, &input);
             canvas.paint(&mut self.model);
         });
+        self.publish_local_ops();
         back_to_menu
     }
+}
+
+/// `listening` with a wildcard IP replaced by this machine's address on the network it routes
+/// through, so a peer on the same LAN can dial it; loopback when there is no route. Connecting a
+/// UDP socket only picks the interface; nothing is sent.
+fn reachable_on_lan(listening: SocketAddr) -> SocketAddr {
+    if !listening.ip().is_unspecified() {
+        return listening;
+    }
+    let ip = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .and_then(|socket| {
+            socket.connect(ROUTE_PROBE)?;
+            socket.local_addr()
+        })
+        .map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |address| address.ip());
+    SocketAddr::new(ip, listening.port())
 }
 
 fn random_peer_id() -> PeerId {

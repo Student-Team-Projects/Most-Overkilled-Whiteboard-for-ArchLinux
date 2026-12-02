@@ -3,8 +3,24 @@
 use egui::{Color32, Stroke, Vec2};
 use wb_core::Rgba;
 
+/// Where the network thread listens: every interface, on a port the OS picks (ADR 0032 §9).
+pub const NET_LISTEN_ADDRESS: std::net::SocketAddr =
+    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
+/// An address in TEST-NET-1 (RFC 5737), never routed to a real host. A UDP socket connected to it
+/// shows which local address the machine would send from; no packet leaves.
+pub const ROUTE_PROBE: std::net::SocketAddr = std::net::SocketAddr::new(
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)),
+    9,
+);
+
+/// Commands the network thread queues before the app keeps the rest in its outbox.
+pub const NET_COMMAND_QUEUE: usize = 64;
+
 /// Maximum delay between network maintenance ticks while no link event arrives.
 pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Prefix hashed with a session code into the board id every peer of the session shares.
+pub const BOARD_ID_DOMAIN: &[u8] = b"wb-board-v1";
 
 /// Groups of characters in a random session code, joined by `-`.
 pub const SESSION_CODE_GROUPS: usize = 3;
