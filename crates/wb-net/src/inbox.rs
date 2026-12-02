@@ -19,6 +19,33 @@ pub struct Inbox {
     log: RejectLog,
 }
 
+/// Operations for accepting datagrams for one board and reporting rejected datagrams.
+///
+/// Discovery bodies are accepted whatever the board: discovery belongs to no board. A board
+/// message is accepted only for the inbox's board. Drop counts are exact and never reset. Drops
+/// are logged only on `tick`, through the `log` crate and thinned out by `RejectLog`: an unknown
+/// version at `error` level (usually two different builds), every other reason at `warn`.
+pub trait InboxOperations {
+    /// The body of `datagram` if it is ours to handle.
+    ///
+    /// # Errors
+    ///
+    /// Why it was dropped: any `Packet::decode` reject, or `ForeignBoard` for a board message
+    /// that is not for this board. Each drop adds one to its reason's count; the log line comes
+    /// on a later `tick`.
+    fn accept<D: DeserializeOwned, S: DeserializeOwned>(
+        &mut self,
+        datagram: &[u8],
+    ) -> Result<Body<D, S>, Reject>;
+
+    /// Logs the drops due at `now`; the driver calls it from its loop, as it ticks the protocol.
+    fn tick(&mut self, now: Time);
+
+    /// How many datagrams were dropped for `reason` so far.
+    #[must_use]
+    fn dropped(&self, reason: Reason) -> u64;
+}
+
 impl Inbox {
     /// An inbox for the board `board`, with every count at zero.
     #[must_use]
@@ -29,15 +56,10 @@ impl Inbox {
             log: RejectLog::new(),
         }
     }
+}
 
-    /// The body of `datagram` if it is ours to handle.
-    ///
-    /// # Errors
-    ///
-    /// Why it was dropped: any `Packet::decode` reject, or `ForeignBoard` for a board message
-    /// that is not for this board. Each drop adds one to its reason's count; the log line comes
-    /// on a later `tick`.
-    pub fn accept<D: DeserializeOwned, S: DeserializeOwned>(
+impl InboxOperations for Inbox {
+    fn accept<D: DeserializeOwned, S: DeserializeOwned>(
         &mut self,
         datagram: &[u8],
     ) -> Result<Body<D, S>, Reject> {
@@ -55,8 +77,7 @@ impl Inbox {
         result
     }
 
-    /// Logs the drops due at `now`; the driver calls it from its loop, as it ticks the protocol.
-    pub fn tick(&mut self, now: Time) {
+    fn tick(&mut self, now: Time) {
         for (reject, line) in self.log.tick(now) {
             match reject {
                 Reject::UnknownVersion { .. } => log::error!("{line}"),
@@ -65,9 +86,7 @@ impl Inbox {
         }
     }
 
-    /// How many datagrams were dropped for `reason` so far.
-    #[must_use]
-    pub const fn dropped(&self, reason: Reason) -> u64 {
+    fn dropped(&self, reason: Reason) -> u64 {
         self.dropped[reason as usize]
     }
 }

@@ -8,5 +8,5 @@ mod reject_log;
 pub mod sim;
 
 pub use envelope::{BoardMsg, Body, EncodeError, Packet, Reason, Reject};
-pub use inbox::Inbox;
+pub use inbox::{Inbox, InboxOperations};
 pub use reject_log::RejectLog;
