@@ -12,3 +12,7 @@ pub const QUEUED_SIZE: usize = 64;
 pub const RECOVERED_SIZE: usize = 80;
 pub const OBSERVE_FORGET_AFTER_MS: u64 = wb_net::config::PEER_FORGET_MS + 35_000;
 pub const HANDSHAKE_WAIT: Duration = Duration::from_secs(15);
+/// Completed raw-peer streams waiting for a consumer (same value as the integration tests).
+pub const RAW_STREAM_CAPACITY: usize = 1;
+/// Pending raw-peer disconnect commands (same value as the integration tests).
+pub const RAW_COMMAND_CAPACITY: usize = 1;
