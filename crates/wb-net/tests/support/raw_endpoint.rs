@@ -1,6 +1,7 @@
 //! Raw QUIC/Noise endpoint shared by integration fixtures and the manual probe.
 use std::{error::Error, net::SocketAddr};
 
+use super::config::{RAW_COMMAND_CAPACITY, RAW_STREAM_CAPACITY};
 use futures::StreamExt;
 use libp2p::{
     Stream, StreamProtocol, SwarmBuilder,
@@ -15,10 +16,6 @@ use tokio::{
     task::{JoinHandle, JoinSet},
 };
 use wb_net::config::{LINK_HANDSHAKE_TIMEOUT, LINK_IDENTIFY, LINK_PROTOCOL};
-
-#[path = "raw_config.rs"]
-mod config;
-use config::{RAW_COMMAND_CAPACITY, RAW_STREAM_CAPACITY};
 
 type Failure = Box<dyn Error + Send + Sync>;
 /// Noise-authenticated bytes above the negotiated whiteboard stream.
