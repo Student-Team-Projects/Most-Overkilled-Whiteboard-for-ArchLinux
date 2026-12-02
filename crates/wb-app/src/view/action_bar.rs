@@ -17,6 +17,8 @@ pub struct SessionStatus<'a> {
     pub peers: usize,
     /// The last network problem, if any.
     pub problem: Option<&'a str>,
+    /// Whether new edits wait for the network to take what is queued (ADR 0033).
+    pub edits_paused: bool,
 }
 
 /// Shows the back-to-menu button; the save, open and PDF buttons, which do nothing yet (each
@@ -46,6 +48,9 @@ pub fn show(ui: &mut egui::Ui, status: &SessionStatus) -> bool {
             }
             copyable(ui, "Code:", status.code.as_str(), "Copy the session code");
             ui.label(format!("Peers: {}", status.peers));
+            if status.edits_paused {
+                ui.label("Sending… new edits wait");
+            }
             if let Some(problem) = status.problem {
                 ui.colored_label(ui.visuals().error_fg_color, problem);
             }

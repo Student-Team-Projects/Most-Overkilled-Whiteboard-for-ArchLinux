@@ -12,6 +12,13 @@ pub const NET_LISTEN_ADDRESS: std::net::SocketAddr =
 /// an error before it falls back).
 pub const DEFAULT_LOG_FILTER: &str = "info,wb_app=debug,wgpu_hal=off,wgpu_core=warn";
 
+/// Board ops the UI keeps for the network thread at most (ADR 0033); when they are all taken,
+/// new edits wait until it has room.
+pub const NET_OUTBOX_LIMIT: usize = 256;
+/// Events the network thread queues for the UI at most; past that it stops reading the link
+/// until the UI catches up.
+pub const NET_EVENT_QUEUE: usize = 256;
+
 /// Commands the network thread queues before the app keeps the rest in its outbox.
 pub const NET_COMMAND_QUEUE: usize = 64;
 

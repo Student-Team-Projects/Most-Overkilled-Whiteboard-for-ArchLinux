@@ -1,12 +1,11 @@
 //! Dedicated ownership boundary for the concrete network link.
 
 use std::{
-    collections::VecDeque,
     io::{self, Write},
     net::SocketAddr,
     sync::mpsc,
     thread::{self, JoinHandle, ThreadId},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use thiserror::Error;
@@ -17,7 +16,8 @@ use tokio::{
 use wb_core::{BoardId, Op, PeerId, Time};
 use wb_net::{Libp2pLink, LinkEvent, SendError, board_sync::BoardSync, join::JoinCommand};
 
-use crate::config::{NET_COMMAND_QUEUE, NET_TICK_INTERVAL};
+use crate::config::{NET_COMMAND_QUEUE, NET_EVENT_QUEUE, NET_OUTBOX_LIMIT, NET_TICK_INTERVAL};
+use crate::net_queues::{EventBacklog, Outbox};
 
 type Link = Libp2pLink<Vec<u8>, Vec<u8>>;
 
@@ -101,16 +101,20 @@ impl Default for ElapsedTime {
 /// Owns the dedicated thread that constructs and polls the network link and keeps one board in
 /// sync over it (`BoardSync`).
 ///
-/// The app talks to it without blocking: `send` queues a command, and commands the thread has no
-/// room for wait in an outbox here until `flush`; `try_recv` takes the next event.
+/// The app talks to it without blocking, over bounded channels both ways (ADR 0033): `send`
+/// queues a command, and commands the thread has no room for wait in an outbox of
+/// `NET_OUTBOX_LIMIT` until `flush`; the app makes at most `room` more board edits' worth of ops
+/// and calls `flush` again after `retry_after`. `try_recv` takes the next event; events the app
+/// has not taken wait on the thread's side (`EventBacklog`), and while `NET_EVENT_QUEUE` of them
+/// wait it stops reading the link.
 pub struct NetThread {
     stop: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,
     thread_id: ThreadId,
     local_peer: PeerId,
     commands: tokio_mpsc::Sender<NetCommand>,
-    outbox: VecDeque<NetCommand>,
-    events: mpsc::Receiver<NetEvent>,
+    outbox: Outbox<NetCommand>,
+    events: tokio_mpsc::Receiver<NetEvent>,
 }
 
 impl NetThread {
@@ -207,7 +211,7 @@ impl NetThread {
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (stop_tx, mut stop_rx) = oneshot::channel();
         let (commands, mut commands_rx) = tokio_mpsc::channel(NET_COMMAND_QUEUE);
-        let (events_tx, events) = mpsc::channel();
+        let (events_tx, events) = tokio_mpsc::channel(NET_EVENT_QUEUE);
         let join = thread::Builder::new()
             .name("wb-net".to_owned())
             .spawn(move || {
@@ -240,36 +244,21 @@ impl NetThread {
                         link.listen_addr().port(),
                         link.local_peer_id()
                     );
-                    let _ = events_tx.send(NetEvent::Listening(link.listen_addr()));
-                    wake();
+                    let mut backlog = EventBacklog::new(NET_EVENT_QUEUE);
+                    backlog.push(NetEvent::Listening(link.listen_addr()));
                     loop {
+                        hand_to_ui(&mut backlog, &events_tx, &wake);
                         tokio::select! {
                             _ = &mut stop_rx => break,
-                            event = link.next_event() => {
-                                if let Some(event) = sync_link_event(&mut sync, event) {
-                                    let _ = events_tx.send(event);
-                                    wake();
-                                }
+                            event = link.next_event(), if !backlog.is_full() => {
+                                backlog.extend(sync_link_event(&mut sync, event));
                             }
                             Some(command) = commands_rx.recv() => {
-                                if let Some(event) = run_command(&mut link, &mut sync, command) {
-                                    let _ = events_tx.send(event);
-                                    wake();
-                                }
+                                backlog.extend(run_command(&mut link, &mut sync, command));
                             }
                             _ = interval.tick() => tick(&mut link, clock.now()),
                         }
-                        sync.flush(|peer, bytes| {
-                            let sent = link.send(peer, bytes);
-                            match &sent {
-                                Ok(()) => log::debug!("sent {} bytes to {peer:?}", bytes.len()),
-                                Err(SendError::TooBig) => {
-                                    log::warn!("op to {peer:?} dropped: {}", SendError::TooBig);
-                                }
-                                Err(error) => log::debug!("send to {peer:?} waits: {error}"),
-                            }
-                            sent
-                        });
+                        send_to_peers(&mut link, &mut sync);
                     }
                 });
             })?;
@@ -281,7 +270,7 @@ impl NetThread {
                 thread_id,
                 local_peer,
                 commands,
-                outbox: VecDeque::new(),
+                outbox: Outbox::new(NET_OUTBOX_LIMIT),
                 events,
             }),
             Ok(Err(error)) => {
@@ -307,31 +296,39 @@ impl NetThread {
         self.thread_id
     }
 
-    /// Queues `command` behind any still in the outbox, then `flush`es. Never blocks.
+    /// Queues `command` behind any still in the outbox, then `flush`es. Never blocks, never
+    /// drops a command while the thread runs.
     pub fn send(&mut self, command: NetCommand) {
-        self.outbox.push_back(command);
+        self.outbox.push(command);
         self.flush();
     }
 
     /// Hands the outbox to the network thread, oldest first, until its queue is full; the rest
-    /// waits for the next call. Call it every frame. Commands are dropped only once the thread
-    /// has stopped.
+    /// waits for the next call. Commands are dropped only once the thread has stopped.
     pub fn flush(&mut self) {
-        while let Some(command) = self.outbox.pop_front() {
-            match self.commands.try_send(command) {
-                Ok(()) => {}
-                Err(tokio_mpsc::error::TrySendError::Full(command)) => {
-                    self.outbox.push_front(command);
-                    break;
-                }
-                Err(tokio_mpsc::error::TrySendError::Closed(_)) => self.outbox.clear(),
-            }
-        }
+        let commands = &self.commands;
+        self.outbox
+            .flush(|command| match commands.try_send(command) {
+                Ok(()) | Err(tokio_mpsc::error::TrySendError::Closed(_)) => Ok(()),
+                Err(tokio_mpsc::error::TrySendError::Full(command)) => Err(command),
+            });
+    }
+
+    /// How many more commands, one per board op, fit in the outbox now (ADR 0033); 0 means new
+    /// edits wait.
+    #[must_use]
+    pub fn room(&self) -> usize {
+        self.outbox.room()
+    }
+
+    /// When to `flush` again, with no other reason to: `Some` while commands wait in the outbox.
+    #[must_use]
+    pub fn retry_after(&self) -> Option<Duration> {
+        (!self.outbox.is_empty()).then_some(NET_TICK_INTERVAL)
     }
 
     /// The next event from the network thread, if one is waiting. Never blocks.
-    #[must_use]
-    pub fn try_recv(&self) -> Option<NetEvent> {
+    pub fn try_recv(&mut self) -> Option<NetEvent> {
         self.events.try_recv().ok()
     }
 
@@ -369,6 +366,31 @@ impl Drop for NetThread {
             );
         }
     }
+}
+
+/// Hands `backlog` to the UI's bounded channel and wakes the UI if anything went. Events for a UI
+/// that has gone are dropped.
+fn hand_to_ui(backlog: &mut EventBacklog, events: &tokio_mpsc::Sender<NetEvent>, wake: &impl Fn()) {
+    let sent = backlog.flush(|event| match events.try_send(event) {
+        Ok(()) | Err(tokio_mpsc::error::TrySendError::Closed(_)) => Ok(()),
+        Err(tokio_mpsc::error::TrySendError::Full(event)) => Err(event),
+    });
+    if sent > 0 {
+        wake();
+    }
+}
+
+/// Hands the sync's unsent packets to the link.
+fn send_to_peers(link: &mut Link, sync: &mut BoardSync) {
+    sync.flush(|peer, bytes| {
+        let sent = link.send(peer, bytes);
+        match &sent {
+            Ok(()) => log::debug!("sent {} bytes to {peer:?}", bytes.len()),
+            Err(SendError::TooBig) => log::warn!("op to {peer:?} dropped: {}", SendError::TooBig),
+            Err(error) => log::debug!("send to {peer:?} waits: {error}"),
+        }
+        sent
+    });
 }
 
 fn sync_link_event(sync: &mut BoardSync, event: LinkEvent) -> Option<NetEvent> {

@@ -13,9 +13,13 @@ type BoardPacket = Packet<Vec<u8>, Vec<u8>>;
 /// ops it has not been sent yet, in the order they were seen.
 ///
 /// A peer that connects is sent every op seen so far, so it catches up on a board it joins
-/// late. A received op is passed on to every other connected peer, so peers that are not
-/// connected to each other directly still converge. An op is kept once, by its id: duplicates
-/// are neither returned nor sent again.
+/// late. A received op is passed on to every other connected peer, so it also reaches peers that
+/// are not connected to its author. An op is kept once, by its id: duplicates are neither returned
+/// nor sent again.
+///
+/// Best effort, like the link under it: an op `flush` handed to `send` counts as sent, so one the
+/// link accepts and then loses is sent to that peer again only when it reconnects. Nothing heals
+/// such a loss in between; that is anti-entropy's job (#86).
 ///
 /// Stand-in until the broadcast and anti-entropy layers (#42, #86): every op is kept for the
 /// whole run and sent in full.

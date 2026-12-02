@@ -109,3 +109,5 @@ pub const SYNC_CODE: &str = "test-sync-code";
 pub const NET_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Pause between polls of a net thread's events.
 pub const NET_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+/// Limit of the queues under test: room for a few items.
+pub const QUEUE_LIMIT: usize = 8;

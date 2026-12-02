@@ -3,8 +3,10 @@
 mod camera;
 mod conformance;
 mod controller;
+mod edit_room;
 mod eraser;
 mod local_board;
+mod net_queues;
 mod net_sync;
 mod net_thread;
 mod op_size;

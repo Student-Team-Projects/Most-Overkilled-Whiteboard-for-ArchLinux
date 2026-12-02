@@ -1,6 +1,6 @@
 //! `LocalBoard`: strokes in through the codec, out through the eraser.
 
-use wb_app::local_board::{LocalBoard, SimpleLocalBoard};
+use wb_app::local_board::{LocalBoard, SimpleLocalBoard, StrokeAdmission};
 use wb_core::{Aabb, Board, CodecError, Op, Raw, Stroke, StrokeCodec, WorldPos};
 
 use crate::support::config::{
@@ -162,4 +162,79 @@ fn a_stroke_from_another_peer_can_be_erased_here() {
         ours.take_local_ops().as_slice(),
         [Op::Erase { .. }]
     ));
+}
+
+fn long_stroke() -> Vec<WorldPos> {
+    (0..LONG_STROKE_POINTS)
+        .map(|i| WorldPos::new(i * LONG_STROKE_STEP, 0))
+        .collect()
+}
+
+#[test]
+fn a_stroke_needing_more_ops_than_allowed_adds_nothing_and_says_how_many() {
+    let mut board = SimpleLocalBoard::new(AUTHOR);
+    let needed = match board
+        .add_stroke_within(&long_stroke(), RED, WIDTH, 1)
+        .unwrap()
+    {
+        StrokeAdmission::NoRoom { needed } => needed,
+        StrokeAdmission::Added(ops) => panic!("added {ops} ops with room for 1"),
+    };
+    assert!(needed > 1);
+    assert_eq!(board.board().visible().count(), 0);
+    assert!(board.take_local_ops().is_empty());
+    assert_eq!(
+        board
+            .add_stroke_within(&long_stroke(), RED, WIDTH, needed)
+            .unwrap(),
+        StrokeAdmission::Added(needed)
+    );
+    assert_eq!(board.take_local_ops().len(), needed);
+}
+
+#[test]
+fn the_eraser_erases_at_most_the_allowed_number_of_strokes() {
+    let mut board = SimpleLocalBoard::new(AUTHOR);
+    draw(&mut board, WorldPos::new(0, 0), WorldPos::new(100, 0)).unwrap();
+    draw(&mut board, WorldPos::new(0, 10), WorldPos::new(100, 10)).unwrap();
+    let _ = board.take_local_ops();
+    assert_eq!(
+        board.erase_touched_within(WorldPos::new(50, 5), REACH, 1),
+        1
+    );
+    assert_eq!(board.board().visible().count(), 1);
+    assert_eq!(
+        board.erase_touched_within(WorldPos::new(50, 5), REACH, 1),
+        1
+    );
+    assert_eq!(board.board().visible().count(), 0);
+}
+
+#[test]
+fn remote_ops_in_any_order_and_repeated_give_the_same_board() {
+    let mut theirs = SimpleLocalBoard::new(AUTHOR);
+    draw(&mut theirs, WorldPos::new(0, 0), WorldPos::new(100, 0)).unwrap();
+    draw(
+        &mut theirs,
+        WorldPos::new(0, 1000),
+        WorldPos::new(100, 1000),
+    )
+    .unwrap();
+    theirs.add_page();
+    theirs.erase_touched(WorldPos::new(50, 0), REACH);
+    let ops = theirs.take_local_ops();
+    let mut ours = SimpleLocalBoard::new(BOB);
+    for op in ops.iter().rev().chain(&ops) {
+        ours.apply_remote(op.clone());
+    }
+    assert_eq!(ours.board().state_hash(), theirs.board().state_hash());
+    let ids =
+        |board: &SimpleLocalBoard| -> Vec<_> { board.board().visible().map(|s| s.id).collect() };
+    assert_eq!(ids(&ours), ids(&theirs));
+    ours.erase_touched(WorldPos::new(50, 1000), REACH);
+    assert_eq!(
+        ours.board().visible().count(),
+        0,
+        "a stroke applied out of order is not erasable"
+    );
 }

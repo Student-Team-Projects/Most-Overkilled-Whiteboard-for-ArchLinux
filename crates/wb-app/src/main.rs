@@ -8,8 +8,8 @@ use std::net::SocketAddr;
 
 use tracing_subscriber::EnvFilter;
 use wb_app::config::{
-    DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, TOOLBAR_WIDTH_PX,
-    TOOLTIP_DELAY_SECONDS,
+    DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, NET_TICK_INTERVAL,
+    TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
 };
 use wb_app::controller::{Controller, PageStackController};
 use wb_app::local_board::LocalBoard;
@@ -93,7 +93,7 @@ impl BoardScreen {
     }
 
     fn take_network_events(&mut self) {
-        let Some(net) = &self.net else { return };
+        let Some(net) = &mut self.net else { return };
         while let Some(event) = net.try_recv() {
             match event {
                 NetEvent::Listening(listening) => {
@@ -110,22 +110,40 @@ impl BoardScreen {
         }
     }
 
-    fn publish_local_ops(&mut self) {
+    /// Lets edits use the room the outbox has now, and finishes a stroke that waited for it.
+    fn admit_edits(&mut self) {
+        if let Some(net) = &mut self.net {
+            net.flush();
+            self.model.edit_room = net.room();
+        }
+        self.model.finish_waiting_stroke();
+    }
+
+    /// Hands this frame's ops to the network thread; while anything waits, asks for another
+    /// frame, so the rest goes out with no further input.
+    fn publish_local_ops(&mut self, ui: &egui::Context) {
         let Some(net) = &mut self.net else { return };
         for op in self.model.board.take_local_ops() {
             net.send(NetCommand::Publish(op));
         }
-        net.flush();
+        let waiting = net
+            .retry_after()
+            .or_else(|| self.model.is_stroke_waiting().then_some(NET_TICK_INTERVAL));
+        if let Some(after) = waiting {
+            ui.request_repaint_after(after);
+        }
     }
 
     /// Shows the board for one frame; returns whether the user asked to go back to the start menu.
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) -> bool {
         self.take_network_events();
+        self.admit_edits();
         let status = SessionStatus {
             code: self.session.session_code(),
             address: self.address,
             peers: self.peers,
             problem: self.problem.as_deref(),
+            edits_paused: self.model.edit_room == 0 || self.model.is_stroke_waiting(),
         };
         let back_to_menu = egui::Panel::top("actions")
             .show(ui, |ui| view::action_bar::show(ui, &status))
@@ -149,7 +167,7 @@ impl BoardScreen {
             self.controller.handle_canvas_input(&mut self.model, &input);
             canvas.paint(&mut self.model);
         });
-        self.publish_local_ops();
+        self.publish_local_ops(ui.ctx());
         back_to_menu
     }
 }

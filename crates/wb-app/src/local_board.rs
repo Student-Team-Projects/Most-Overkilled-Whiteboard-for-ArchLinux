@@ -9,6 +9,18 @@ use wb_core::{Board, CodecError, Op, Rgba, WorldPos};
 
 use crate::camera::Camera;
 
+/// Whether a stroke went onto the board within the ops it was allowed to make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrokeAdmission {
+    /// The stroke was added as this many ops (pieces).
+    Added(usize),
+    /// Nothing was added: the stroke needs this many ops, more than allowed.
+    NoRoom {
+        /// Ops (pieces) the whole stroke needs.
+        needed: usize,
+    },
+}
+
 /// This peer's board replica plus everything kept in step with it: whatever finds, caches and
 /// paints strokes. Every change goes through here, so the parts never disagree: an added stroke
 /// is found and shown, an erased one is gone from all of them.
@@ -31,7 +43,24 @@ pub trait LocalBoard {
         points: &[WorldPos],
         color: Rgba,
         width: u32,
-    ) -> Result<(), CodecError>;
+    ) -> Result<(), CodecError> {
+        self.add_stroke_within(points, color, width, usize::MAX)
+            .map(|_| ())
+    }
+
+    /// Like `add_stroke`, but adds the stroke only if all its pieces fit in `max_ops` ops; else
+    /// adds nothing and says how many it needs. No points add nothing: `Added(0)`.
+    ///
+    /// # Errors
+    ///
+    /// The codec's error if the points cannot be encoded; nothing is added then.
+    fn add_stroke_within(
+        &mut self,
+        points: &[WorldPos],
+        color: Rgba,
+        width: u32,
+        max_ops: usize,
+    ) -> Result<StrokeAdmission, CodecError>;
 
     /// Appends a page below the last one with an `AddPage` op asking for one page more than the
     /// board has, so it syncs like a stroke (ADR 0027). Stays at `u32::MAX` pages.
@@ -39,7 +68,13 @@ pub trait LocalBoard {
 
     /// Erases, whole, every visible stroke that comes within `reach` world units of `centre`
     /// (ADR 0002).
-    fn erase_touched(&mut self, centre: WorldPos, reach: u32);
+    fn erase_touched(&mut self, centre: WorldPos, reach: u32) {
+        self.erase_touched_within(centre, reach, usize::MAX);
+    }
+
+    /// Like `erase_touched`, but erases at most `max_ops` strokes, one erase op each, bottom
+    /// first; returns how many. The rest stay for a later pass.
+    fn erase_touched_within(&mut self, centre: WorldPos, reach: u32, max_ops: usize) -> usize;
 
     /// The ops made on this board since the last call, oldest first, for sending to other peers.
     /// Ops from `apply_remote` are not among them.
