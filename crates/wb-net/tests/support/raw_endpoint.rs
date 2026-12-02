@@ -1,7 +1,7 @@
 //! Raw QUIC/Noise endpoint shared by integration fixtures and the manual probe.
 use std::{error::Error, net::SocketAddr};
 
-use super::super::config::{RAW_COMMAND_CAPACITY, RAW_STREAM_CAPACITY};
+use super::config::{RAW_COMMAND_CAPACITY, RAW_STREAM_CAPACITY};
 use futures::StreamExt;
 use libp2p::{
     Stream, StreamProtocol, SwarmBuilder,
