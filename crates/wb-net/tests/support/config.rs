@@ -94,6 +94,9 @@ pub const JOIN_DNS_ENDPOINTS: [&str; 4] = [
 pub const RENDEZVOUS_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 /// Bounded observation window for real-network negative rendezvous cases.
 pub const RENDEZVOUS_QUIET: std::time::Duration = std::time::Duration::from_secs(1);
+/// Maximum attempts to find the required peer-ID ordering; at 1/4 success per attempt,
+/// exhausting all 64 attempts has probability (3/4)^64, about 1.01e-8.
+pub const IDENTITY_ORDERING_ATTEMPTS: usize = 64;
 /// Session values used to distinguish equal-key and different-key lookups.
 pub const RENDEZVOUS_CODE: &str = "test-secret-session-71";
 pub const OTHER_RENDEZVOUS_CODE: &str = "other-secret-session-71";
@@ -116,3 +119,10 @@ pub const WILDCARD_LISTEN: std::net::SocketAddr =
 pub const INITIAL_TRACE_SPAN: u64 = 1;
 /// Covers Kademlia's 500 ms bootstrap throttle, before Link's first one-second retry.
 pub const KADEMLIA_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_millis(900);
+/// Maximum observation window for the retried bootstrap dial.
+pub const BOOTSTRAP_RETRY_OBSERVATION: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Completed raw-peer streams waiting for a consumer.
+pub const RAW_STREAM_CAPACITY: usize = 1;
+/// Pending raw-peer disconnect commands.
+pub const RAW_COMMAND_CAPACITY: usize = 1;
