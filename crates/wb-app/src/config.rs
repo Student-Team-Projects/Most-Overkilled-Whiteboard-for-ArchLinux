@@ -18,6 +18,18 @@ pub const ROUTE_PROBE: std::net::SocketAddr = std::net::SocketAddr::new(
 /// an error before it falls back).
 pub const DEFAULT_LOG_FILTER: &str = "info,wb_app=debug,wgpu_hal=off,wgpu_core=warn";
 
+/// Where LAN discovery announces a board and on which port it listens for announcements: the
+/// limited broadcast address, which reaches every host on the local network.
+pub const LAN_BROADCAST: std::net::SocketAddr =
+    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::BROADCAST), 47_474);
+/// How often LAN discovery announces the board.
+pub const LAN_ANNOUNCE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long LAN discovery waits before dialing an address it dialed already, so a connection
+/// still being set up is not dialed again on every announcement.
+pub const LAN_REDIAL_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+/// Bytes read per datagram on the LAN socket; an announcement is a few dozen.
+pub const LAN_DATAGRAM_BUFFER: usize = 1500;
+
 /// Commands the network thread queues before the app keeps the rest in its outbox.
 pub const NET_COMMAND_QUEUE: usize = 64;
 

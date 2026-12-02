@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use tracing_subscriber::EnvFilter;
 use wb_app::board_sync::BoardSync;
 use wb_app::config::{
-    DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, TOOLBAR_WIDTH_PX,
+    DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, LAN_BROADCAST, NET_LISTEN_ADDRESS, TOOLBAR_WIDTH_PX,
     TOOLTIP_DELAY_SECONDS,
 };
 use wb_app::controller::{Controller, PageStackController};
@@ -69,7 +69,9 @@ impl BoardScreen {
     fn new(session: StartChoice, ui: egui::Context) -> Self {
         let board = BoardSync::board_id_for(session.session_code());
         let started =
-            NetThread::start_for_board(board, NET_LISTEN_ADDRESS, move || ui.request_repaint());
+            NetThread::start_for_board(board, NET_LISTEN_ADDRESS, Some(LAN_BROADCAST), move || {
+                ui.request_repaint();
+            });
         let (net, problem) = match started {
             Ok(mut net) => {
                 if let StartChoice::Join(join) = &session {

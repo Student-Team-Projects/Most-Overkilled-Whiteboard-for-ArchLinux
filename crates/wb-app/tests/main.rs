@@ -6,6 +6,7 @@ mod conformance;
 mod controller;
 mod eraser;
 mod lan;
+mod lan_discovery;
 mod local_board;
 mod net_sync;
 mod net_thread;

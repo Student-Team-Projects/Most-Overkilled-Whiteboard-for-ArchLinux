@@ -24,6 +24,7 @@ sha2 = "0.10"
 log = "0.4"
 getrandom = "0.3"
 if-addrs = "0.15"
+socket2 = "0.6"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 # 0.57.1 pins wasm-bindgen-futures below eframe's required js-sys version.

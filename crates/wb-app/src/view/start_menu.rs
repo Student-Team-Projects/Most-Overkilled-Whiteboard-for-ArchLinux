@@ -36,7 +36,7 @@ pub fn show(ui: &mut egui::Ui, menu: &mut StartMenu) -> Option<MenuAction> {
         let address = text_field(
             ui,
             &mut menu.join_address,
-            "ip:port or multiaddr (optional)",
+            "ip:port or multiaddr (not needed on the same LAN)",
         );
         if ui.button("Join").clicked() || entered(ui, &code) || entered(ui, &address) {
             action = Some(MenuAction::Join);

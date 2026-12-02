@@ -7,6 +7,7 @@ pub mod config;
 pub mod controller;
 pub mod eraser_utils;
 pub mod lan;
+pub mod lan_discovery;
 pub mod local_board;
 pub mod model;
 pub mod net_thread;

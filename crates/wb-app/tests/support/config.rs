@@ -115,3 +115,27 @@ pub const SYNC_CODE: &str = "test-sync-code";
 pub const NET_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Pause between polls of a net thread's events.
 pub const NET_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+/// Alice's QUIC port in the discovery tests.
+pub const ALICE_PORT: u16 = 41_000;
+/// Bob's QUIC port in the discovery tests.
+pub const BOB_PORT: u16 = 42_000;
+/// Bob's host on the LAN.
+pub const BOB_HOST: std::net::IpAddr =
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 20));
+/// Source port of a discovery datagram; never the port to dial.
+pub const DISCOVERY_SOURCE_PORT: u16 = 47_474;
+/// Session code of the LAN discovery test; no other test uses it, since tests share the port.
+pub const LAN_CODE: &str = "test-lan-code";
+/// Two codes of different boards announced on the same port.
+pub const LAN_OTHER_CODE_A: &str = "test-lan-other-a";
+/// See `LAN_OTHER_CODE_A`.
+pub const LAN_OTHER_CODE_B: &str = "test-lan-other-b";
+/// LAN discovery in tests: the loopback broadcast address, so announcements never leave the
+/// machine, on a port of its own.
+pub const LOOPBACK_BROADCAST: std::net::SocketAddr = std::net::SocketAddr::new(
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 255, 255, 255)),
+    47_475,
+);
+/// How long two peers of different boards announce before the test checks they stayed apart:
+/// several announcement intervals.
+pub const LAN_QUIET_WAIT: std::time::Duration = std::time::Duration::from_secs(3);

@@ -1,7 +1,7 @@
 //! Dedicated ownership boundary for the concrete network link.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     io::{self, Write},
     net::SocketAddr,
     sync::mpsc,
@@ -18,14 +18,19 @@ use wb_core::{BoardId, Op, Time};
 use wb_net::{Libp2pLink, LinkEvent, SendError, join::JoinCommand};
 
 use crate::board_sync::BoardSync;
-use crate::config::{NET_COMMAND_QUEUE, NET_TICK_INTERVAL};
+use crate::config::{
+    LAN_ANNOUNCE_INTERVAL, LAN_DATAGRAM_BUFFER, LAN_REDIAL_AFTER, NET_COMMAND_QUEUE,
+    NET_TICK_INTERVAL,
+};
+use crate::lan_discovery::LanDiscovery;
 
 type Link = Libp2pLink<Vec<u8>, Vec<u8>>;
 
 /// What the app asks of the network thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NetCommand {
-    /// Join the session: dial the address if one is given and look the code up on the DHT.
+    /// Join the session: dial the address and look the code up on the DHT if an address is
+    /// given; with the code alone, rely on LAN discovery.
     Join(JoinCommand),
     /// Send an op made on this peer to every connected peer, and to every peer that connects
     /// later.
@@ -122,17 +127,23 @@ impl NetThread {
     /// # Errors
     /// Returns a thread, runtime, or link construction error.
     pub fn start(board: BoardId, listen: SocketAddr) -> Result<Self, NetThreadError> {
-        Self::start_for_board(board, listen, || {})
+        Self::start_for_board(board, listen, None, || {})
     }
 
     /// Starts a network thread for `board` that calls `wake` after each event it sends, so a
     /// UI can repaint.
+    ///
+    /// With `lan_broadcast`, it also finds the board's peers on the local network: every
+    /// `LAN_ANNOUNCE_INTERVAL` it sends an announcement to that address and listens on its port
+    /// (shared with other instances on the machine), and dials what `LanDiscovery` answers. If
+    /// the port cannot be opened, it logs why and goes on without.
     ///
     /// # Errors
     /// Returns a thread, runtime, or link construction error.
     pub fn start_for_board<W>(
         board: BoardId,
         listen: SocketAddr,
+        lan_broadcast: Option<SocketAddr>,
         wake: W,
     ) -> Result<Self, NetThreadError>
     where
@@ -145,6 +156,7 @@ impl NetThread {
             move || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
             || Builder::new_current_thread().enable_all().build(),
             Libp2pLink::tick,
+            lan_broadcast,
             wake,
         )
     }
@@ -186,7 +198,7 @@ impl NetThread {
         R: FnOnce() -> io::Result<Runtime> + Send + 'static,
         T: FnMut(&mut Link, Time) + Send + 'static,
     {
-        Self::spawn(board, listen, source, build_runtime, tick, || {})
+        Self::spawn(board, listen, source, build_runtime, tick, None, || {})
     }
 
     fn spawn<F, R, T, W>(
@@ -195,6 +207,7 @@ impl NetThread {
         source: F,
         build_runtime: R,
         mut tick: T,
+        lan_broadcast: Option<SocketAddr>,
         wake: W,
     ) -> Result<Self, NetThreadError>
     where
@@ -234,42 +247,29 @@ impl NetThread {
                     if started_tx.send(Ok(now)).is_err() {
                         return;
                     }
-                    let mut sync = BoardSync::new(board);
-                    log::info!(
-                        "listening on port {} as {:?}",
-                        link.listen_addr().port(),
-                        link.local_peer_id()
-                    );
-                    let _ = events_tx.send(NetEvent::Listening(link.listen_addr()));
-                    wake();
+                    let mut session = Session::new(link, board, lan_broadcast, events_tx, wake);
+                    let mut announce = tokio::time::interval(LAN_ANNOUNCE_INTERVAL);
+                    let mut datagram = [0u8; LAN_DATAGRAM_BUFFER];
                     loop {
                         tokio::select! {
                             _ = &mut stop_rx => break,
-                            event = link.next_event() => {
-                                if let Some(event) = sync_link_event(&mut sync, event) {
-                                    let _ = events_tx.send(event);
-                                    wake();
-                                }
+                            event = session.link.next_event() => {
+                                let event = sync_link_event(&mut session.sync, event);
+                                session.report(event);
                             }
                             Some(command) = commands_rx.recv() => {
-                                if let Some(event) = run_command(&mut link, &mut sync, command) {
-                                    let _ = events_tx.send(event);
-                                    wake();
+                                let event = run_command(&mut session.link, &mut session.sync, command);
+                                session.report(event);
+                            }
+                            _ = interval.tick() => tick(&mut session.link, clock.now()),
+                            _ = announce.tick() => session.announce().await,
+                            heard = receive_on_lan(session.lan.as_ref(), &mut datagram) => {
+                                if let Ok((len, from)) = heard {
+                                    session.on_heard(from, &datagram[..len]);
                                 }
                             }
-                            _ = interval.tick() => tick(&mut link, clock.now()),
                         }
-                        sync.flush(|peer, bytes| {
-                            let sent = link.send(peer, bytes);
-                            match &sent {
-                                Ok(()) => log::debug!("sent {} bytes to {peer:?}", bytes.len()),
-                                Err(SendError::TooBig) => {
-                                    log::warn!("op to {peer:?} dropped: {}", SendError::TooBig);
-                                }
-                                Err(error) => log::debug!("send to {peer:?} waits: {error}"),
-                            }
-                            sent
-                        });
+                        session.flush();
                     }
                 });
             })?;
@@ -389,6 +389,10 @@ fn sync_link_event(sync: &mut BoardSync, event: LinkEvent) -> Option<NetEvent> {
 
 fn run_command(link: &mut Link, sync: &mut BoardSync, command: NetCommand) -> Option<NetEvent> {
     let failure = match command {
+        NetCommand::Join(join) if join.address().is_none() => {
+            log::info!("joining by code alone: waiting for LAN discovery");
+            None
+        }
         NetCommand::Join(join) => {
             log::info!("joining a session, dialing {:?}", join.address());
             link.join_session(join.session_code(), join.address())
@@ -406,6 +410,146 @@ fn run_command(link: &mut Link, sync: &mut BoardSync, command: NetCommand) -> Op
         log::warn!("{failure}");
     }
     failure.map(NetEvent::Failed)
+}
+
+/// A UDP socket on every interface at `port`, shared with other sockets on the machine
+/// (`SO_REUSEADDR`, so each one gets every broadcast), allowed to send broadcasts.
+fn open_lan_socket(port: u16) -> io::Result<tokio::net::UdpSocket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    socket.set_reuse_address(true)?;
+    socket.set_broadcast(true)?;
+    socket.set_nonblocking(true)?;
+    socket.bind(&SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port)).into())?;
+    tokio::net::UdpSocket::from_std(socket.into())
+}
+
+/// The next datagram on the LAN socket; never ready without one.
+async fn receive_on_lan(lan: Option<&Lan>, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+    match lan {
+        Some(lan) => lan.socket.recv_from(buffer).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// What the network thread keeps once its link is up: the link, the board's sync, the way back
+/// to the app and, when it could be opened, LAN discovery.
+struct Session<W> {
+    link: Link,
+    sync: BoardSync,
+    events: mpsc::Sender<NetEvent>,
+    wake: W,
+    lan: Option<Lan>,
+}
+
+/// LAN discovery's socket, where it broadcasts, and when it last dialed each address it heard.
+struct Lan {
+    socket: tokio::net::UdpSocket,
+    broadcast: SocketAddr,
+    discovery: LanDiscovery,
+    last_dial: HashMap<SocketAddr, Instant>,
+}
+
+impl<W: Fn()> Session<W> {
+    /// Reports the listening address to the app and opens LAN discovery on `lan_broadcast`'s
+    /// port; without it, or if the port cannot be opened, there is no LAN discovery.
+    fn new(
+        link: Link,
+        board: BoardId,
+        lan_broadcast: Option<SocketAddr>,
+        events: mpsc::Sender<NetEvent>,
+        wake: W,
+    ) -> Self {
+        let listening = link.listen_addr();
+        log::info!(
+            "listening on port {} as {:?}",
+            listening.port(),
+            link.local_peer_id()
+        );
+        let discovery = LanDiscovery::new(board, link.local_peer_id(), listening.port());
+        let lan = lan_broadcast.and_then(|broadcast| match open_lan_socket(broadcast.port()) {
+            Ok(socket) => {
+                log::info!("looking for the board on the LAN through {broadcast}");
+                Some(Lan {
+                    socket,
+                    broadcast,
+                    discovery,
+                    last_dial: HashMap::new(),
+                })
+            }
+            Err(error) => {
+                log::warn!("no LAN discovery: {error}");
+                None
+            }
+        });
+        let session = Self {
+            link,
+            sync: BoardSync::new(board),
+            events,
+            wake,
+            lan,
+        };
+        session.report(Some(NetEvent::Listening(listening)));
+        session
+    }
+
+    /// Sends `event` to the app and wakes it; nothing without an event.
+    fn report(&self, event: Option<NetEvent>) {
+        if let Some(event) = event {
+            let _ = self.events.send(event);
+            (self.wake)();
+        }
+    }
+
+    /// Broadcasts this peer's announcement on the LAN.
+    async fn announce(&self) {
+        let Some(lan) = &self.lan else { return };
+        let announcement = lan.discovery.announcement();
+        if let Err(error) = lan.socket.send_to(&announcement, lan.broadcast).await {
+            log::debug!("LAN announcement not sent: {error}");
+        }
+    }
+
+    /// Dials the peer a LAN datagram announces, if discovery says to, unless that address was
+    /// dialed less than `LAN_REDIAL_AFTER` ago.
+    fn on_heard(&mut self, from: SocketAddr, bytes: &[u8]) {
+        let Some(lan) = &mut self.lan else { return };
+        let sync = &self.sync;
+        let Some(address) = lan
+            .discovery
+            .on_datagram(from, bytes, |peer| sync.is_connected(peer))
+        else {
+            return;
+        };
+        if lan
+            .last_dial
+            .get(&address)
+            .is_some_and(|at| at.elapsed() < LAN_REDIAL_AFTER)
+        {
+            return;
+        }
+        lan.last_dial.insert(address, Instant::now());
+        log::info!("found a peer of this board at {address}, dialing");
+        if let Err(error) = self.link.connect(address) {
+            log::warn!("cannot dial {address}: {error}");
+        }
+    }
+
+    /// Hands the sync's unsent packets to the link.
+    fn flush(&mut self) {
+        let link = &mut self.link;
+        self.sync.flush(|peer, bytes| {
+            let sent = link.send(peer, bytes);
+            match &sent {
+                Ok(()) => log::debug!("sent {} bytes to {peer:?}", bytes.len()),
+                Err(SendError::TooBig) => {
+                    log::warn!("op to {peer:?} dropped: {}", SendError::TooBig);
+                }
+                Err(error) => log::debug!("send to {peer:?} waits: {error}"),
+            }
+            sent
+        });
+    }
 }
 
 fn op_kind(op: &Op) -> &'static str {

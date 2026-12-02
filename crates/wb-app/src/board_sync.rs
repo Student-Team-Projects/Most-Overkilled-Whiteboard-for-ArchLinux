@@ -102,6 +102,12 @@ impl BoardSync {
         self.unsent.remove(&peer);
     }
 
+    /// Whether `peer` is connected.
+    #[must_use]
+    pub fn is_connected(&self, peer: PeerId) -> bool {
+        self.unsent.contains_key(&peer)
+    }
+
     /// How many peers are connected.
     #[must_use]
     pub fn peer_count(&self) -> usize {
