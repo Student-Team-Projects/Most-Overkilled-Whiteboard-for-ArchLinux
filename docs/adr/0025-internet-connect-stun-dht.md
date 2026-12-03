@@ -38,3 +38,4 @@ Status: superseded by ADR 0032 (2026-11-16)
 
 Amended by ADR 0031: libp2p connects peers and carries our envelope on a stream. Superseded by
 ADR 0032 (2026-11-16): libp2p connection, hashed session rendezvous, relay, and manual join model.
+Amended by ADR 0034 (2026-12-02): when a configured relay is reserved and how its use is proven.
