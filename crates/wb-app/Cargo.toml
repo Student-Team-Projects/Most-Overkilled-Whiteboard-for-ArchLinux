@@ -16,6 +16,8 @@ wb-core = { workspace = true, features = ["ecolor"] }
 wb-net = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
+tokio = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 proptest.workspace = true

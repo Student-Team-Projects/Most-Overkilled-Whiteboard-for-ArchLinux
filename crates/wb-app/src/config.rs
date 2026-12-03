@@ -3,6 +3,9 @@
 use egui::{Color32, Stroke, Vec2};
 use wb_core::Rgba;
 
+/// Maximum delay between network maintenance ticks while no link event arrives.
+pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// World units in one screen pixel at zoom 1 (ADR 0014).
 pub const WORLD_UNITS_PER_PIXEL: u16 = 16;
 
