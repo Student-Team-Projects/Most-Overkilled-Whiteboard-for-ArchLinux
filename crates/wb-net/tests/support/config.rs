@@ -96,6 +96,26 @@ pub const FORGET_AT: wb_core::Time = wb_core::Time(120_000);
 /// Even a much later tick must not retry a forgotten peer.
 pub const AFTER_FORGET: wb_core::Time = wb_core::Time(180_000);
 
+/// QUIC endpoint fixtures for join parsing (documentation-only IP ranges).
+pub const JOIN_IPV4_SOCKET: &str = "192.0.2.4:4567";
+pub const JOIN_IPV6_SOCKET: &str = "[2001:db8::1]:4567";
+pub const JOIN_IPV4_QUIC: &str = "/ip4/192.0.2.4/udp/4567/quic-v1";
+pub const JOIN_IPV6_QUIC: &str = "/ip6/2001:db8::1/udp/4567/quic-v1";
+pub const JOIN_TCP: &str = "/ip4/192.0.2.4/tcp/4567";
+pub const JOIN_ZERO_PORT: &str = "192.0.2.4:0";
+pub const JOIN_OVERFLOW_PORT: &str = "192.0.2.4:65536";
+/// Invalid peer qualifiers must fail before join has network effects.
+pub const JOIN_BAD_PEER_SUFFIXES: [&str; 3] = ["/p2p/garbage", "/p2p/", "/p2p"];
+/// DNS protocols are unsupported by the M1 QUIC transport.
+pub const JOIN_DNS_ENDPOINTS: [&str; 4] = [
+    "/dns/localhost/udp/4567/quic-v1",
+    "/dns4/localhost/udp/4567/quic-v1",
+    "/dns6/localhost/udp/4567/quic-v1",
+    "/dnsaddr/localhost/udp/4567/quic-v1",
+];
+/// Syntactically valid Ed25519 peer identity; no running peer is required for parser tests.
+pub const JOIN_PEER_ID: &str = "12D3KooWGgcugpCMwtNVsxfqeKgC7LUG4RXfC763xHCB6MidCQnb";
+
 /// Completed raw-peer streams waiting for a consumer.
 pub const RAW_STREAM_CAPACITY: usize = 1;
 /// Pending raw-peer disconnect commands.

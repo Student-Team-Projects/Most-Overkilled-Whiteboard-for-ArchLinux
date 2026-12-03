@@ -7,3 +7,4 @@ pub mod inbox;
 pub mod link;
 pub mod raw_link;
 pub mod reject_log;
+pub mod rendezvous;
