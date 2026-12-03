@@ -1,7 +1,7 @@
 //! The adapter's message boundary over real localhost QUIC connections.
 
 use crate::support::config::{LINK_TIMEOUT, LOCAL_LISTEN, OTHER, OURS, OVERHEAD};
-use crate::support::link::{TestLink as Link, envelope, pair};
+use crate::support::link::{TestEnvelope, TestLink as Link, TestLinkPair};
 use wb_core::PeerId;
 use wb_net::config::{MAGIC, MAX_DATAGRAM, VERSION};
 use wb_net::{BoardMsg, Body, Packet, Reason};
@@ -24,16 +24,16 @@ async fn send_reports_local_errors_for_oversize_and_disconnected_peer() {
         Err(SendError::TooBig)
     );
     assert_eq!(
-        a.send(PeerId(0), &envelope(vec![])),
+        a.send(PeerId(0), &TestEnvelope::new(vec![])),
         Err(SendError::Disconnected)
     );
 }
 
 #[tokio::test]
 async fn two_swarms_quic_noise_identify_peer_up_and_received_both_ways() {
-    let (mut a, mut b) = pair().await;
-    let to_b = envelope(vec![1]);
-    let to_a = envelope(vec![2]);
+    let (mut a, mut b) = TestLinkPair::new().await.into_links();
+    let to_b = TestEnvelope::new(vec![1]).into_bytes();
+    let to_a = TestEnvelope::new(vec![2]).into_bytes();
     a.send(b.local_peer_id(), &to_b).unwrap();
     b.send(a.local_peer_id(), &to_a).unwrap();
     tokio::time::timeout(LINK_TIMEOUT, async {
@@ -49,8 +49,8 @@ async fn two_swarms_quic_noise_identify_peer_up_and_received_both_ways() {
 
 #[tokio::test]
 async fn full_1200_byte_envelope_is_delivered_without_prefix_in_cap() {
-    let (mut a, mut b) = pair().await;
-    let bytes = envelope(vec![0; MAX_DATAGRAM - OVERHEAD]);
+    let (mut a, mut b) = TestLinkPair::new().await.into_links();
+    let bytes = TestEnvelope::new(vec![0; MAX_DATAGRAM - OVERHEAD]).into_bytes();
     assert_eq!(bytes.len(), MAX_DATAGRAM);
     a.send(b.local_peer_id(), &bytes).unwrap();
     tokio::time::timeout(LINK_TIMEOUT, async {
@@ -65,7 +65,7 @@ async fn full_1200_byte_envelope_is_delivered_without_prefix_in_cap() {
 
 #[tokio::test]
 async fn malformed_envelopes_count_each_t26_reason_and_keep_stream_up() {
-    let (mut a, mut b) = pair().await;
+    let (mut a, mut b) = TestLinkPair::new().await.into_links();
     let foreign = Packet::<Vec<u8>, Vec<u8>>::new(Body::Board {
         board: OTHER,
         msg: BoardMsg::Sync(vec![]),
@@ -81,7 +81,7 @@ async fn malformed_envelopes_count_each_t26_reason_and_keep_stream_up() {
     for bytes in bad {
         a.send(b.local_peer_id(), &bytes).unwrap();
     }
-    let good = envelope(vec![7]);
+    let good = TestEnvelope::new(vec![7]).into_bytes();
     a.send(b.local_peer_id(), &good).unwrap();
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
@@ -106,7 +106,7 @@ async fn peer_id_is_first_eight_sha256_bytes_big_endian_of_libp2p_peer_id() {
     let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
     link.connect(raw.addr).unwrap();
     let mut stream = raw.connected(&mut link).await;
-    let bytes = envelope(vec![]);
+    let bytes = TestEnvelope::new(vec![]).into_bytes();
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
             result = async {
@@ -156,8 +156,8 @@ async fn decoded_length_above_1200_resets_stream_before_reading_payload() {
 
 #[tokio::test]
 async fn send_queue_is_bounded_and_reports_full_without_blocking() {
-    let (mut a, b) = pair().await;
-    let bytes = envelope(vec![]);
+    let (mut a, b) = TestLinkPair::new().await.into_links();
+    let bytes = TestEnvelope::new(vec![]).into_bytes();
     for _ in 0..wb_net::config::LINK_QUEUE {
         a.send(b.local_peer_id(), &bytes).unwrap();
     }
@@ -175,7 +175,7 @@ async fn reconnect_emits_down_then_up_and_never_replays_old_queue() {
     let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
     link.connect(raw.addr).unwrap();
     let old_stream = raw.connected(&mut link).await;
-    link.send(MAPPED_IDENTITY, &envelope(DISCARDED.to_vec()))
+    link.send(MAPPED_IDENTITY, &TestEnvelope::new(DISCARDED.to_vec()))
         .unwrap();
     raw.disconnect().await;
     drop(old_stream);
@@ -188,12 +188,12 @@ async fn reconnect_emits_down_then_up_and_never_replays_old_queue() {
     .await
     .unwrap();
     assert_eq!(
-        link.send(MAPPED_IDENTITY, &envelope(DISCARDED.to_vec())),
+        link.send(MAPPED_IDENTITY, &TestEnvelope::new(DISCARDED.to_vec())),
         Err(SendError::Disconnected)
     );
     link.tick(RECONNECT_AT);
     let mut new_stream = raw.connected(&mut link).await;
-    let expected = envelope(AFTER_RECONNECT.to_vec());
+    let expected = TestEnvelope::new(AFTER_RECONNECT.to_vec()).into_bytes();
     link.send(MAPPED_IDENTITY, &expected).unwrap();
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
@@ -241,7 +241,7 @@ async fn stale_outbound_failure_cannot_expire_live_inbound_recovery() {
     let mut stream = recovered.connected(&mut link).await;
     probe.finish_attempt(&mut link).await;
     link.tick(RECOVERED_CONTACT);
-    let fresh = envelope(vec![]);
+    let fresh = TestEnvelope::new(vec![]).into_bytes();
     tokio::time::timeout(LINK_TIMEOUT, async {
         let send = async {
             stream
@@ -290,7 +290,7 @@ async fn adapter_obeys_capped_backoff_then_recovers_without_replaying_old_queue(
     let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
     link.connect(raw.addr).unwrap();
     let stream = raw.connected(&mut link).await;
-    link.send(MAPPED_IDENTITY, &envelope(DISCARDED.to_vec()))
+    link.send(MAPPED_IDENTITY, &TestEnvelope::new(DISCARDED.to_vec()))
         .unwrap();
     raw.disconnect().await;
     drop(stream);
@@ -313,7 +313,7 @@ async fn adapter_obeys_capped_backoff_then_recovers_without_replaying_old_queue(
     }
     let mut recovered = RawPeer::dialing(link.listen_addr()).await;
     let mut stream = recovered.connected(&mut link).await;
-    let expected = envelope(AFTER_RECONNECT.to_vec());
+    let expected = TestEnvelope::new(AFTER_RECONNECT.to_vec()).into_bytes();
     link.send(MAPPED_IDENTITY, &expected).unwrap();
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
@@ -361,7 +361,7 @@ async fn adapter_retains_disconnected_peer_before_expiry_then_forgets_without_mo
     link.tick(AFTER_FORGET);
     probe.quiet(&mut link).await;
     assert_eq!(
-        link.send(MAPPED_IDENTITY, &envelope(vec![])),
+        link.send(MAPPED_IDENTITY, &TestEnvelope::new(vec![])),
         Err(SendError::Disconnected)
     );
 }
