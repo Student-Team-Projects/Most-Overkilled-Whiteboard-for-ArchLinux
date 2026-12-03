@@ -15,8 +15,7 @@ Write each contract in prose; the trait in code is the signature, documented per
 
 - `PeerId` — first eight bytes of a hash of the ephemeral libp2p `PeerId`, per run (ADR 0032).
 - `BoardId` — board identifier: 8 bytes, random for a board of its own; for a board shared over
-  the network, the first 8 bytes of its session code's rendezvous key (ADR 0016, amended; ADR 0025
-  encodes it).
+  the network, the first 8 bytes of its session code's rendezvous key (ADR 0016; ADR 0032 §7).
 - `OpId` — operation identifier composed of a peer and its sequence number (ADR 0009); `StrokeId` aliases it and identifies the Add operation for a stroke.
 - `Lamport` — logical timestamp used for draw order (ADR 0008).
 - `WorldPos` — x/y coordinates in signed 64-bit units; one unit is 1/16 px at zoom 1 (ADR 0014).

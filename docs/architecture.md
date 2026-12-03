@@ -43,6 +43,10 @@ devnet supplies its own config file. With no user config file, Amino bootstrap a
 remain available, but relay does not. Manual join accepts `join <code> [ip:port | multiaddr]`; `ip:port` maps to
 `/ip4/<ip>/udp/<port>/quic-v1`.
 
+Only same-code DHT providers and explicit manual endpoints qualify for board-protocol sessions
+(ADR 0036). Bootstrap/routing peers alone receive no board traffic; `ForeignBoard` filtering is
+a separate envelope check.
+
 ## Runtime and simulation
 
 ```mermaid

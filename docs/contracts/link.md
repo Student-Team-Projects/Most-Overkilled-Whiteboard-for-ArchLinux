@@ -22,11 +22,16 @@ protocol drivers and `Sim`; protocol logic never touches the libp2p swarm.
    the T26 reject counters while the stream stays open.
 4. The adapter reconnects with backoff of about 1 s to 30 s and forgets a peer after about 2 min
    without contact. It emits lifecycle events and does not replay messages.
+5. Open or accept a board-protocol session only for a peer discovered under the current session
+   code or explicitly supplied by manual join (ADR 0036). Bootstrap/routing connections and
+   protocol support alone do not qualify. Only eligible peers produce `PeerUp` or board messages;
+   an existing transport connection may be reused once discovery establishes eligibility.
 
 ## Not guaranteed
 
 - Delivery, ordering, or duplicate suppression. Protocols tolerate loss, reordering, and repeats.
 - A bound on peer detection or reconnection time.
+- Cryptographic session-code authorization; discovery scoping does not prove knowledge of a secret.
 
 ## Impls
 
@@ -42,12 +47,14 @@ protocol drivers and `Sim`; protocol logic never touches the libp2p swarm.
 | 2 | Devnet: an envelope up to 1200 bytes is delivered; an over-limit frame resets its stream |
 | 3 | Devnet: malformed envelope is counted and dropped; stream remains up |
 | 4 | Sim conformance: up/down events under partitions. Devnet: reconnect backoff, ~2 min expiry, and no replay after reconnect |
-| 5 | Devnet integration (ADR 0017): direct, DCUtR, and relay paths |
+| 5 | Two codes share one bootstrap: no cross-code session, `PeerUp`, or board traffic, even if the bootstrap supports the board protocol |
+| 5 | Same-code provider and explicit manual endpoint each establish a session; a provider already connected for DHT traffic still qualifies |
+| 5 | Reject unsolicited inbound sessions from unrelated peers; reconnect keeps the same eligibility restriction |
+| Integration | Devnet (ADR 0017): direct, DCUtR, and relay paths |
 
 ## Thread boundary
 
 The GUI and net thread use bounded `tokio::sync::mpsc` channels in both directions. The UI never
-blocks: it uses `try_send`; board operations that cannot enter a full UI→net channel wait in a
-bounded outbox and are retried until the net thread accepts them (ADR 0033). The UI uses
-`try_recv` each frame. Net events request an egui repaint. The net thread owns the Tokio runtime
-and swarm (ADR 0032).
+blocks: it uses `try_send`; board operations that cannot enter a full UI→net channel wait in a bounded outbox and are retried until accepted (ADR 0033).
+The UI uses `try_recv` each frame; net events request an egui repaint. The net thread owns the
+Tokio runtime and swarm (ADR 0032).

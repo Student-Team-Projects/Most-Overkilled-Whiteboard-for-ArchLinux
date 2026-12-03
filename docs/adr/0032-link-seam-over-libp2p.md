@@ -27,16 +27,18 @@ and the private devnet path signal are specified there.
   6. **Bootstrap and relay:** the homelab Kademlia bootstrap and Circuit Relay v2 address live
      only in a user config file (TOML in the user config directory, e.g. `bootstrap = ["<multiaddr>"]`); it is never committed to the repo. The devnet supplies its own config file. With no user config file, use Amino bootstrap and manual join only; there is no relay. Connect order and relay proof are amended by ADR 0034.
   7. **Rendezvous:** key = `SHA-256("wb-rendezvous-v1" || session_code)`; never publish or log the code. It is
-     needed to find and address the right board; it is not admission control. Admission checking is
-     deferred, so anyone who knows the code can join. DHT observers see only the hash and peer
-     addresses.
+     needed to find and address the right board. Only peers discovered under that code or supplied
+     manually may open a board-protocol session (ADR 0036); routing peers alone cannot. Anyone
+     with the code can join; this is not cryptographic authorization.
+
+     DHT observers see the hash and peer addresses.
 
      *Amended 2026-12-03 (#146):* the board's `BoardId` is the first eight bytes of
      this key, so every peer with the code is on the same board (ADR 0016, amended).
   8. **Manual join:** `join <code> [ip:port | multiaddr]`. Translate `ip:port` to
      `/ip4/<ip>/udp/<port>/quic-v1`. The code remains required to find and address the intended
-     board. `ForeignBoard` drops and counts envelopes for another board; admission by code is
-     deferred.
+     board. Explicit manual endpoints qualify for board-protocol sessions (ADR 0036).
+     `ForeignBoard` still drops and counts envelopes for another board.
   9. **Local instances — Settles G14 (#14):** by default each instance listens on
      `/ip4/0.0.0.0/udp/0/quic-v1`, letting the OS choose an ephemeral port. `--port <n>` overrides
      the port. Each run has a fresh libp2p key, so many instances on one machine work without
