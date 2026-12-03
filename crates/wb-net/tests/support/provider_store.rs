@@ -9,12 +9,15 @@ use libp2p::{
     },
 };
 
+/// A real holder's Kademlia store that records every provider-list read.
+/// This includes inbound lookup handling and local fixture inspections such as `Holder::evict`.
 pub struct ProviderStore {
     inner: MemoryStore,
     lookup_keys: RefCell<Vec<RecordKey>>,
 }
 
 impl ProviderStore {
+    /// Creates an empty provider store owned by `peer`.
     pub fn new(peer: PeerId) -> Self {
         Self {
             inner: MemoryStore::new(peer),
@@ -22,6 +25,7 @@ impl ProviderStore {
         }
     }
 
+    /// Drains and returns keys from every `providers()` call, including local fixture reads.
     pub fn take_lookup_keys(&mut self) -> Vec<RecordKey> {
         self.lookup_keys.take()
     }

@@ -1,9 +1,9 @@
 use std::fmt;
 
+use crate::config::PROVIDER_KEY_DOMAIN;
+
 use sha2::{Digest, Sha256};
 use thiserror::Error;
-
-const PROVIDER_KEY_DOMAIN: &[u8] = b"wb-rendezvous-v1";
 
 /// A session code used to locate a board without exposing the code to discovery.
 ///
