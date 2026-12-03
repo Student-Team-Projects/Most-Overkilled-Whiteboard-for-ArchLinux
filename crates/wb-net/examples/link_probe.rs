@@ -13,7 +13,8 @@ use wb_net::{
     rendezvous::{ProviderKey, SessionCode},
 };
 
-#[path = "support/config.rs"]
+#[path = "../tests/support/config.rs"]
+#[allow(dead_code)] // The manual probe uses only its scenario-specific subset of test parameters.
 mod config;
 #[path = "../tests/support/raw_endpoint.rs"]
 mod raw_endpoint;
