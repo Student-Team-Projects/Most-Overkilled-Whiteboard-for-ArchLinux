@@ -60,3 +60,30 @@ pub const ZOOM_FACTOR: std::ops::Range<f32> = 0.001..1_000.0;
 pub const MAX_ZOOM_STEPS: usize = 8;
 /// How far the world point under the anchor may drift while zooming, in screen pixels.
 pub const ANCHOR_TOLERANCE_PX: f32 = 0.1;
+/// Maximum wait for an idle network thread to report its next scheduled tick.
+pub const NET_TICK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Board owned by network driver fixtures.
+pub const NET_BOARD: wb_core::BoardId = wb_core::BoardId([7; 8]);
+/// Loopback listener with an OS-selected port.
+pub const NET_LISTEN: std::net::SocketAddr =
+    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
+/// Startup time delivered to link maintenance.
+pub const NET_CLOCK_FIRST: u64 = 41;
+/// Final clock value after testing saturation.
+pub const NET_CLOCK_LAST: u64 = u64::MAX;
+/// Clock inputs covering backward steps and saturation.
+pub const NET_CLOCK_SAMPLES: [u64; 6] = [41, 39, 57, u64::MAX, 0, u64::MAX - 1];
+/// Independently specified monotonic output for the clock inputs.
+pub const NET_CLOCK_EXPECTED: [wb_core::Time; 6] = [
+    wb_core::Time(41),
+    wb_core::Time(41),
+    wb_core::Time(57),
+    wb_core::Time(u64::MAX),
+    wb_core::Time(u64::MAX),
+    wb_core::Time(u64::MAX),
+];
+/// Marker used only in the subprocess that tests Drop's stderr report.
+pub const NET_DROP_CHILD_ENV: &str = "WB_APP_TEST_NET_DROP_CHILD";
+/// Structured join failure reported by fallback cleanup.
+pub const NET_DROP_REPORT: &str = "failed to stop network thread: network thread panicked";
