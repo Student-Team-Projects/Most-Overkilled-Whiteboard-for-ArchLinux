@@ -7,7 +7,8 @@ Skills it uses → `docs/agents/skills.md` · code rules → `RULES.md` · human
 
 A strong model and a human decide the *what*: decisions, spec, traits, contracts. A cheaper model writes
 tests and code against them. The strong model checks the tests before any code exists, and reviews the
-code before a human sees it. A trait with rustdoc and a conformance suite is the hand-off between the two.
+code before a human sees it. A documented API and conformance suite are the hand-off; selected
+single-impl components stay concrete until a second implementation exists (ADR 0038).
 
 ## Stages
 
@@ -15,7 +16,7 @@ code before a human sees it. A trait with rustdoc and a conformance suite is the
 |---|---|---|
 | 1 | Grill → answers in the G issue, ADR in `docs/adr/` | strong + human · `grill-with-docs` |
 | 2 | Spec → `docs/features/<slug>/spec.md` | strong · `to-spec` |
-| 3 | Trait + rustdoc + `docs/contracts/<seam>.md` | strong + human · `codebase-design` |
+| 3 | API (concrete where ADR 0038 applies) + rustdoc + contract | strong + human · `codebase-design` |
 | 4 | Tickets → GitHub issues | strong · `to-tickets` |
 | 5 | Conformance tests, red → `tests/conformance/<seam>.rs` | cheaper · `tdd` |
 | 6 | **Test gate** | strong · `review` |

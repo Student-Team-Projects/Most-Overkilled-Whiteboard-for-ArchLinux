@@ -6,10 +6,10 @@ Overview diagrams (crates, seams, runtime) → `docs/architecture.md` · decisio
 | File | Shows |
 |---|---|
 | `stroke-lifecycle.md` | one stroke from pointer to every peer's screen |
-| `sync-and-convergence.md` | board as a set, erase wins, anti-entropy healing loss |
-| `join-flow.md` | join / reopen: fast-forward or the diverged dialog |
+| `sync-and-convergence.md` | board as a set, erase wins, full-log catch-up |
+| `join-flow.md` | join / reopen: full-log union |
 | `rendering.md` | M0 naive frame vs M4 chunk path |
-| `internet-connect.md` | libp2p connect and NAT behavior |
+| `internet-connect.md` | direct libp2p connection and session scoping |
 | `devnet.md` | namespace dev network topology and lifecycle |
 | `layering-and-testing.md` | when a fast impl may replace the oracle |
 
