@@ -48,7 +48,7 @@ ADR 0034 relay policy is deferred.
   10. **Runtime:** GUI has its own thread. The net thread runs a Tokio runtime (`current_thread`
      is sufficient) that owns the swarm and drives timers and `RejectLog::tick`. Tokio supplies `now` to the sans-IO core; the core never
      awaits, preserving deterministic simulation. GUI and net thread use bounded
-     `tokio::sync::mpsc` channels in both directions. The UI uses `try_send` and never blocks; a
+     `tokio::sync::mpsc` channels in both directions. The UI uses `try_send` and never blocks.
 
      A full channel means board operations wait in a bounded outbox and are retried until the net
      thread accepts them (ADR 0033). It uses `try_recv` each frame. Net events wake the UI with

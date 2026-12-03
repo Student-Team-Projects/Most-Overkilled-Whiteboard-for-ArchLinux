@@ -42,5 +42,6 @@ Status: accepted · 2026-11-12 (all 3, after the M0 demo) · closes G25 · first
   units with round caps and joins; `pdf-writer` is small, dependency-free, and maintained by typst.
 - **Consequences:** protocol version bump (ADR 0015); full-log catch-up includes `AddPage` (ADR 0035).
   The G07 header gains the mode; pages are never removed. Concurrent page adds get one page, so
-  strokes can overlap; accepted, since live peers see pages within one round trip. T27 splits
+  strokes can overlap; this is accepted. AddPage delivery is best-effort, and missed ops are
+  resent during full-log catch-up on join or reconnect (ADR 0035). T27 splits
   strokes at page edges; T32 gains page checkboxes.
