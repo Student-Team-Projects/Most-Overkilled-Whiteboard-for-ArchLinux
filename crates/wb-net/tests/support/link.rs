@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 use super::config::{LINK_TIMEOUT, LOCAL_LISTEN, OURS};
 use wb_net::{Body, Libp2pLink, LinkEvent, Packet};
-pub type TestLink = Libp2pLink<Vec<u8>, Vec<u8>>;
+pub type TestLink = Libp2pLink<Vec<u8>>;
 
 pub struct TestLinkPair(TestLink, TestLink);
 
@@ -34,7 +34,7 @@ pub struct TestEnvelope(Vec<u8>);
 
 impl TestEnvelope {
     pub fn new(payload: Vec<u8>) -> Self {
-        let bytes = Packet::<Vec<u8>, Vec<u8>>::new(Body::Discovery(payload))
+        let bytes = Packet::<Vec<u8>>::new(Body::Discovery(payload))
             .encode()
             .unwrap();
         Self(bytes)

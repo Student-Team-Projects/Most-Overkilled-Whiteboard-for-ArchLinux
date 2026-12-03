@@ -6,9 +6,7 @@ use super::{Dht, NetThread};
 #[allow(dead_code)]
 #[path = "support/config.rs"]
 mod config;
-use config::{
-    NET_BOARD, NET_CLOCK_EXPECTED, NET_CLOCK_LAST, NET_CLOCK_SAMPLES, NET_LISTEN, NET_TICK_WAIT,
-};
+use config::{NET_BOARD, NET_CLOCK_EXPECTED, NET_CLOCK_SAMPLES, NET_LISTEN, NET_TICK_WAIT};
 
 #[test]
 fn driver_ticks_use_injected_time_at_link_maintenance() -> Result<(), Box<dyn std::error::Error>> {
@@ -17,7 +15,7 @@ fn driver_ticks_use_injected_time_at_link_maintenance() -> Result<(), Box<dyn st
     let driver = NetThread::spawn(
         NET_BOARD,
         NET_LISTEN,
-        move || samples.next().unwrap_or(NET_CLOCK_LAST),
+        move || samples.next().unwrap_or(u64::MAX),
         move |link, now| {
             link.tick(now);
             let _ = tick_tx.send((now, thread::current().id(), link.listen_addr()));

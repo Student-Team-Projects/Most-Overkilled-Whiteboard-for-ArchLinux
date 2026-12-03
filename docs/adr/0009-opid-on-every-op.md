@@ -2,8 +2,6 @@
 
 Status: accepted · 2026-10-13
 
-- **Context:** gossip must dedup erases too; anti-entropy digests grow with the number of ops.
+- **Context:** broadcast and catch-up must deduplicate erases too.
 - **Decision:** each author numbers all its ops 0, 1, 2…; a stroke's id is its `Add` op's id.
-- **Why:** one dedup key for everything, and each author's ops form a log, so anti-entropy can later
-  summarise state as a version vector (highest contiguous `seq` per author) instead of id lists;
-  id pages remain the fallback when vectors differ or do not fit.
+- **Why:** one dedup key for everything, including full-log catch-up (ADR 0035).

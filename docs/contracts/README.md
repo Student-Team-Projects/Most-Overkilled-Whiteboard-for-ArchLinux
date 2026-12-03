@@ -1,22 +1,25 @@
-# Seam contracts
+# Contracts
 
-One file per seam: the effect every implementation must have. Written and agreed **before** any impl.
+Behaviour guarantees for seams and concrete components, agreed **before** implementation.
 Seam list and layers → `docs/architecture.md` · decisions → `docs/adr/`.
-Write each contract in prose; the trait in code is the signature, documented per `RULES.md` R1.
+Write effects in prose; signatures live in code, documented per `RULES.md` R1.
 
 ## Rules
 
 - The contract states the **weakest** guarantee all planned impls keep (layer 0 *and* the fast one).
   Code above the seam may rely only on what is written here.
-- Every clause maps to a test in the seam's shared **conformance suite**; each impl runs it.
+- Every clause maps to a conformance test. Concrete components keep direct suites; extract a trait
+  and share the suite when a second impl exists (ADR 0038).
 - Changing a contract = an ADR line, called out in the PR; approving the PR is agreeing (`docs/team.md`).
+
+`LocalBoard`, `Controller`, and `InboxOperations` also use their existing concrete implementations
+until a second exists (ADR 0038); they add no seam traits.
 
 ## Shared types (`wb-core`)
 
 - `PeerId` — first eight bytes of a hash of the ephemeral libp2p `PeerId`, per run (ADR 0032).
 - `BoardId` — board identifier: 8 bytes, random for a board of its own; for a board shared over
-  the network, the first 8 bytes of its session code's rendezvous key (ADR 0016, amended; ADR 0025
-  encodes it).
+  the network, the first 8 bytes of its session code's rendezvous key (ADR 0016; ADR 0032 §7).
 - `OpId` — operation identifier composed of a peer and its sequence number (ADR 0009); `StrokeId` aliases it and identifies the Add operation for a stroke.
 - `Lamport` — logical timestamp used for draw order (ADR 0008).
 - `WorldPos` — x/y coordinates in signed 64-bit units; one unit is 1/16 px at zoom 1 (ADR 0014).
@@ -28,11 +31,11 @@ Write each contract in prose; the trait in code is the signature, documented per
 - `Time` — injected millisecond time; drivers provide it and it is never read from the OS.
 - `Outgoing` — sans-IO destination peer and message.
 
-Wire types (`wb-net`, they hold its `SyncMsg` and `DiscoveryMsg`):
+Wire types (`wb-net`, discovery payloads are generic):
 
 - `Packet` — wire magic, version, and body.
 - `Body` — either a discovery message or a board id paired with a `BoardMsg`.
-- `BoardMsg` — either an operation or a sync message.
+- `BoardMsg` — one operation, for live broadcast or full-log catch-up (ADR 0035).
 
 Wire packets use postcard enums. The `WBRD` magic and version are checked before postcard decodes
 the rest; version 1 is the initial format and every wire change, including the stroke codec, bumps
@@ -58,17 +61,18 @@ Coordinate rule: every coordinate computation is `i64`; `i32` exists only as dec
 
 ## Status
 
-| Seam | File | Status |
+| Component | File | Status |
 |---|---|---|
 | `Board` | `board.md` | agreed |
 | `StrokeCodec` | `stroke-codec.md` | agreed |
 | `SpatialIndex` | `spatial-index.md` | agreed |
-| `Camera` (type) | `camera.md` | agreed |
-| `StrokeRenderer` | `stroke-renderer.md` | agreed |
-| `StrokeCache` | `stroke-cache.md` | agreed |
-| `Link` | `link.md` | accepted · ADR 0032 |
+| Camera (concrete `AffineCamera`) | `camera.md` | accepted · ADR 0038 |
+| StrokeRenderer (concrete `Naive`) | `stroke-renderer.md` | accepted · ADR 0038 |
+| StrokeCache (concrete `DecodeAll`) | `stroke-cache.md` | accepted · ADR 0038 |
+| `Link` | `link.md` | accepted · ADR 0032, 0036, 0037 |
 | `Discovery` | `discovery.md` | accepted · ADR 0032 |
-| `Broadcast` | `broadcast.md` | agreed |
-| `AntiEntropy` | `anti-entropy.md` | agreed |
+| Broadcast (part of `BoardSync`) | `broadcast.md` | accepted · ADR 0035 |
+| `BoardSync` (protocol owner) | `board-sync.md` | accepted · ADR 0035 |
 
-Network contract accepted in ADR 0032 (2026-11-16); other contracts retain their recorded status. Later contract changes go through an ADR line and a PR; approving the PR is agreement to that change.
+Statuses include the amendments above. Contract changes go through an ADR line and a PR;
+approving the PR is agreement to that change.

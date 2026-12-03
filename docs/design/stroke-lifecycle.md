@@ -30,7 +30,7 @@ sequenceDiagram
         App->>Net: op via channel
     end
     Net-)Peer: Broadcast over best-effort `Link` messages
-    Note over Net,Peer: lost? AntiEntropy heals it later
+    Note over Net,Peer: lost? Full log is sent again on reconnect (ADR 0035)
     Peer->>Peer: Board::apply(op), index insert, invalidate area
     App->>Rend: paint(frame)
     Rend->>Cache: get(id)

@@ -31,7 +31,7 @@ fn current_thread_driver_owns_link() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn elapsed_time_clamps_backward_and_extreme_samples() {
     let mut samples = NET_CLOCK_SAMPLES.into_iter();
-    let mut clock = ElapsedTime::with_source(move || samples.next().unwrap_or(NET_CLOCK_LAST));
+    let mut clock = ElapsedTime::with_source(move || samples.next().unwrap_or(u64::MAX));
     for expected in NET_CLOCK_EXPECTED {
         assert_eq!(clock.now(), expected);
     }
@@ -42,7 +42,7 @@ fn driver_ticks_use_injected_time() -> Result<(), Box<dyn std::error::Error>> {
     let (sample_tx, sample_rx) = std::sync::mpsc::channel();
     let mut samples = NET_CLOCK_SAMPLES.into_iter();
     let driver = NetThread::start_with_time_source(NET_BOARD, NET_LISTEN, move || {
-        let sample = samples.next().unwrap_or(NET_CLOCK_LAST);
+        let sample = samples.next().unwrap_or(u64::MAX);
         let _ = sample_tx.send(sample);
         sample
     })?;

@@ -1,7 +1,6 @@
 //! Raw QUIC/Noise endpoint shared by integration fixtures and the manual probe.
 use std::{error::Error, net::SocketAddr};
 
-use super::config::{RAW_COMMAND_CAPACITY, RAW_STREAM_CAPACITY};
 use futures::StreamExt;
 use libp2p::{
     Stream, StreamProtocol, SwarmBuilder,
@@ -39,13 +38,14 @@ pub struct RawEndpoint {
 
 impl RawEndpoint {
     /// Binds QUIC and optionally dials a remote, using the supplied identity across reconnects.
-    /// Returns setup/listen/dial errors; handshake failures close the incoming channel.
+    /// `open_session` opens a board stream after transport connection; otherwise it only accepts
+    /// streams. Returns setup/listen/dial errors; handshake failures close the incoming channel.
     pub async fn new(
         key: identity::Keypair,
         listen: SocketAddr,
         remote: Option<SocketAddr>,
+        open_session: bool,
     ) -> Result<Self, Failure> {
-        let peer = key.public().to_peer_id();
         let noise = noise::Config::new(&key)?;
         let behaviour = Behaviour {
             identify: identify::Behaviour::new(identify::Config::new(
@@ -81,8 +81,8 @@ impl RawEndpoint {
             swarm.dial(address(remote))?;
         }
         // One ready stream and one explicit disconnect command suffice for the serial scenarios.
-        let (sender, incoming) = mpsc::channel(RAW_STREAM_CAPACITY);
-        let (close, mut closing) = mpsc::channel(RAW_COMMAND_CAPACITY);
+        let (sender, incoming) = mpsc::channel(1);
+        let (close, mut closing) = mpsc::channel(1);
         let driver = tokio::spawn(async move {
             let mut connected = None;
             let mut handshakes = JoinSet::<Result<(), Failure>>::new();
@@ -91,7 +91,7 @@ impl RawEndpoint {
                     event = swarm.select_next_some() => {
                         if let SwarmEvent::ConnectionEstablished { peer_id, .. } = event {
                             connected = Some(peer_id);
-                            if peer < peer_id {
+                            if open_session {
                                 let mut control = control.clone();
                                 let noise = noise.clone();
                                 let sender = sender.clone();

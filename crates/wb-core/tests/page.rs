@@ -3,14 +3,14 @@
 use wb_core::{Page, WorldPos};
 
 use crate::support::config::{FIRST_PAGE, FIRST_PRINTABLE_AREA, PAGE_PITCH};
-use crate::support::page::AabbExt;
+use crate::support::page::moved_down;
 
 #[test]
 fn pages_are_a4_one_under_another() {
     assert_eq!(Page(0).bounds(), FIRST_PAGE);
-    assert_eq!(Page(1).bounds(), FIRST_PAGE.moved_down(PAGE_PITCH));
+    assert_eq!(Page(1).bounds(), moved_down(FIRST_PAGE, PAGE_PITCH));
     let last = i64::from(u32::MAX) * PAGE_PITCH;
-    assert_eq!(Page(u32::MAX).bounds(), FIRST_PAGE.moved_down(last));
+    assert_eq!(Page(u32::MAX).bounds(), moved_down(FIRST_PAGE, last));
 }
 
 #[test]
@@ -18,17 +18,17 @@ fn the_printable_area_leaves_a_margin_on_every_side() {
     assert_eq!(Page(0).printable_area(), FIRST_PRINTABLE_AREA);
     assert_eq!(
         Page(2).printable_area(),
-        FIRST_PRINTABLE_AREA.moved_down(2 * PAGE_PITCH)
+        moved_down(FIRST_PRINTABLE_AREA, 2 * PAGE_PITCH)
     );
 }
 
 #[test]
 fn printable_at_finds_the_page_under_the_pen() {
-    let area = FIRST_PRINTABLE_AREA.moved_down(7 * PAGE_PITCH);
+    let area = moved_down(FIRST_PRINTABLE_AREA, 7 * PAGE_PITCH);
     for corner in [area.min, area.max, WorldPos::new(area.min.x, area.max.y)] {
         assert_eq!(Page::printable_at(corner), Some(Page(7)), "{corner:?}");
     }
-    let last = FIRST_PRINTABLE_AREA.moved_down(i64::from(u32::MAX) * PAGE_PITCH);
+    let last = moved_down(FIRST_PRINTABLE_AREA, i64::from(u32::MAX) * PAGE_PITCH);
     assert_eq!(Page::printable_at(last.min), Some(Page(u32::MAX)));
 }
 

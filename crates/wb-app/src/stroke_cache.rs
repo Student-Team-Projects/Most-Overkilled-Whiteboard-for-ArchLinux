@@ -1,27 +1,45 @@
-//! The `StrokeCache` trait and its caches.
+//! The simplest cache: decode each stroke once and keep it.
 
-mod decode_all;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
-pub use decode_all::DecodeAll;
+use wb_core::{Aabb, CodecError, Stroke, StrokeCodec, StrokeId, StrokePoints};
 
-use wb_core::{Aabb, CodecError, Stroke, StrokeId, StrokePoints};
+/// Decodes a stroke on its first `get` and keeps the points until `forget`; `set_resident` drops
+/// nothing. One stroke id must always come with the same encoded points.
+#[derive(Debug)]
+pub struct DecodeAll<C> {
+    codec: C,
+    points: HashMap<StrokeId, StrokePoints>,
+}
 
-/// Keeps decoded stroke points, so the renderer and the eraser do not decode every frame. A cache
-/// changes only how fast points come back, never which points.
-///
-/// Strokes are told apart by id: one id must always come with the same points, as on a board.
-pub trait StrokeCache {
+impl<C: StrokeCodec> DecodeAll<C> {
+    /// An empty cache that decodes with `codec`.
+    #[must_use]
+    pub fn new(codec: C) -> Self {
+        Self {
+            codec,
+            points: HashMap::new(),
+        }
+    }
+
     /// Returns `stroke`'s points as the cache's codec decodes them, from the cache or decoded now.
     ///
     /// # Errors
     ///
     /// The codec's error if `stroke`'s points do not decode.
-    fn get(&mut self, stroke: &Stroke) -> Result<&StrokePoints, CodecError>;
+    pub fn get(&mut self, stroke: &Stroke) -> Result<&StrokePoints, CodecError> {
+        match self.points.entry(stroke.id) {
+            Entry::Occupied(cached) => Ok(cached.into_mut()),
+            Entry::Vacant(missing) => Ok(missing.insert(self.codec.decode(&stroke.points)?)),
+        }
+    }
 
-    /// Sets the resident area: the world area on screen plus a margin. The cache may drop decoded
-    /// points of strokes outside it to save memory; a later `get` decodes them again.
-    fn set_resident(&mut self, area: Aabb);
+    /// Accepts the visible world area plus a margin; this cache keeps all decoded points.
+    pub fn set_resident(&mut self, _area: Aabb) {}
 
     /// Drops whatever the cache holds for `id`, an erased stroke.
-    fn forget(&mut self, id: StrokeId);
+    pub fn forget(&mut self, id: StrokeId) {
+        self.points.remove(&id);
+    }
 }

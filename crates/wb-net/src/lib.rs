@@ -1,6 +1,6 @@
 //! Networking protocol and transport seams for whiteboard peers.
 
-/// Which board ops each connected peer still has to be sent.
+/// Best-effort live broadcast and full-log catch-up for one board.
 pub mod board_sync;
 pub mod config;
 mod envelope;
@@ -16,7 +16,7 @@ pub mod rendezvous;
 pub mod sim;
 
 pub use envelope::{BoardMsg, Body, EncodeError, Packet, Reason, Reject};
-pub use inbox::{Inbox, InboxOperations};
+pub use inbox::Inbox;
 pub use reject_log::RejectLog;
 
 mod link;

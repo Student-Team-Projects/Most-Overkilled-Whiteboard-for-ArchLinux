@@ -9,22 +9,14 @@ use super::config::PEERS;
 
 use super::config::{BBOX, COLOR, WIDTH};
 
-/// Short op ids for tests.
-pub trait OpIdExt {
-    /// Id of op number `seq` by peer `peer`.
-    fn of(peer: u64, seq: u64) -> Self;
-    /// Id of generated universe op `i`: `(i % PEERS, i)`.
-    fn universe(i: u64) -> Self;
+/// Id of op number `seq` by peer `peer`.
+pub fn op_id(peer: u64, seq: u64) -> OpId {
+    OpId::new(PeerId(peer), seq)
 }
 
-impl OpIdExt for OpId {
-    fn of(peer: u64, seq: u64) -> Self {
-        OpId::new(PeerId(peer), seq)
-    }
-
-    fn universe(i: u64) -> Self {
-        Self::of(i % PEERS, i)
-    }
+/// Id of generated universe op `i`: `(i % PEERS, i)`.
+pub fn universe_id(i: u64) -> OpId {
+    op_id(i % PEERS, i)
 }
 
 /// Ops with only the fields a `Board` reads.
