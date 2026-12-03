@@ -1,6 +1,7 @@
 # Contract: `StrokeRenderer`
 
-Status: agreed 2026-10-20 · Puts the visible part of the board on screen. Format → `README.md` here.
+Status: amended · 2026-12-03 · ADR 0038. Concrete `Naive` puts visible strokes on screen;
+extract a trait when a second impl exists. Format → `README.md` here.
 
 ## Operations
 

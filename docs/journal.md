@@ -1,5 +1,8 @@
 Dated notes: weekly syncs and debt payouts; newest first. Status lives on the board.
 
+Historical sync plans below are superseded by ADR 0035: #42/#86 are obsolete and range hashes
+are removed from the roadmap.
+
 Sync-entry format — heading `## YYYY-MM-DD — sync`, then one line each; link issues, never list tasks:
 
 - **Present:** who attended.
