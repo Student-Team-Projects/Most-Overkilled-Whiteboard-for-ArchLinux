@@ -427,26 +427,26 @@ impl Participant {
         link.join_session(code, None).unwrap();
         link
     }
-}
 
-/// Creates a provider and a manually joined seed, optionally confirming the seed's address.
-/// The links must bind successfully; connection setup failures panic as test failures.
-pub async fn manually_joined(confirmed: bool) -> (TestLink, TestLink, SessionCode) {
-    let code = SessionCode::new(super::config::RENDEZVOUS_CODE).unwrap();
-    let mut provider = Participant::session(&[], &code).await;
-    let mut seed = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
-    if confirmed {
-        seed.confirm_external_address(seed.listen_addr()).unwrap();
-    }
-    let command = JoinCommand::parse(&format!(
-        "join {} {}",
-        code.as_str(),
-        provider.listen_addr()
-    ))
-    .unwrap();
-    seed.join_session(command.session_code(), command.address())
+    /// Creates a provider and a manually joined seed, optionally confirming the seed's address.
+    /// The links must bind successfully; connection setup failures panic as test failures.
+    pub async fn manually_joined(confirmed: bool) -> (TestLink, TestLink, SessionCode) {
+        let code = SessionCode::new(super::config::RENDEZVOUS_CODE).unwrap();
+        let mut provider = Self::session(&[], &code).await;
+        let mut seed = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+        if confirmed {
+            seed.confirm_external_address(seed.listen_addr()).unwrap();
+        }
+        let command = JoinCommand::parse(&format!(
+            "join {} {}",
+            code.as_str(),
+            provider.listen_addr()
+        ))
         .unwrap();
-    connected(&mut provider, &mut seed).await;
-    settle_links(&mut provider, &mut seed).await;
-    (provider, seed, code)
+        seed.join_session(command.session_code(), command.address())
+            .unwrap();
+        connected(&mut provider, &mut seed).await;
+        settle_links(&mut provider, &mut seed).await;
+        (provider, seed, code)
+    }
 }

@@ -3,15 +3,18 @@
 //! Optional queue/reconnect trigger files let a shell coordinate a physical link outage.
 use std::{env, error::Error, net::SocketAddr, path::PathBuf, sync::OnceLock, time::Instant};
 
+use clap::{Args, Parser, Subcommand};
 use futures::{AsyncReadExt, AsyncWriteExt};
 use wb_core::{PeerId, Time};
 use wb_net::{
     Body, Libp2pLink, LinkEvent, Packet, Reason,
     config::MAX_DATAGRAM,
+    join::JoinAddress,
     rendezvous::{ProviderKey, SessionCode},
 };
 
-#[path = "support/config.rs"]
+#[path = "../tests/support/config.rs"]
+#[allow(dead_code)] // The manual probe uses only its scenario-specific subset of test parameters.
 mod config;
 #[path = "../tests/support/raw_endpoint.rs"]
 mod raw_endpoint;
@@ -24,6 +27,83 @@ type Failure = Box<dyn Error + Send + Sync>;
 type Link = Libp2pLink<Vec<u8>, Vec<u8>>;
 static STARTED: OnceLock<Instant> = OnceLock::new();
 static LOGGER: ProbeLogger = ProbeLogger;
+
+#[derive(Debug, Parser)]
+#[command(about = "Two-process QUIC/Noise probe", long_about = None)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    Listen(LinkArgs),
+    Dial(DialArgs),
+    Manual(ManualArgs),
+    #[command(name = "raw-oversize")]
+    RawOversize(RemoteArgs),
+    Rendezvous {
+        #[command(subcommand)]
+        role: RendezvousRole,
+    },
+}
+
+#[derive(Debug, Args)]
+struct LinkArgs {
+    #[arg(value_parser = parse_socket_addr, default_value = "0.0.0.0:0")]
+    listen: SocketAddr,
+    #[arg(default_value = "receive")]
+    action: String,
+}
+
+#[derive(Debug, Args)]
+struct DialArgs {
+    #[arg(value_parser = parse_socket_addr)]
+    remote: SocketAddr,
+    #[arg(value_parser = parse_socket_addr, default_value = "0.0.0.0:0")]
+    local: SocketAddr,
+    #[arg(default_value = "receive")]
+    action: String,
+}
+
+#[derive(Debug, Args)]
+struct ManualArgs {
+    code: String,
+    address: String,
+    #[arg(value_parser = parse_socket_addr, default_value = "0.0.0.0:0")]
+    local: SocketAddr,
+    #[arg(default_value = "receive")]
+    action: String,
+}
+
+#[derive(Debug, Args)]
+struct RemoteArgs {
+    #[arg(value_parser = parse_socket_addr)]
+    remote: SocketAddr,
+    #[arg(value_parser = parse_socket_addr, default_value = "0.0.0.0:0")]
+    local: SocketAddr,
+}
+
+#[derive(Debug, Subcommand)]
+enum RendezvousRole {
+    Bootstrap {
+        advertise_ip: std::net::IpAddr,
+    },
+    Host {
+        code: String,
+        bootstrap: String,
+        advertise_ip: std::net::IpAddr,
+    },
+    Join {
+        code: String,
+        bootstrap: String,
+        advertise_ip: std::net::IpAddr,
+    },
+}
+
+fn parse_socket_addr(value: &str) -> Result<SocketAddr, String> {
+    value.parse().map_err(|error| format!("{error}"))
+}
 
 // The pinned quinn-proto endpoint emits initial_dcid once in connect(), before retransmissions.
 // Capture that real outbound attempt, rather than printing the expected retry schedule.
@@ -54,43 +134,42 @@ async fn main() -> Result<(), Failure> {
         .map_err(|_| "probe clock already set")?;
     log::set_logger(&LOGGER).map_err(|_| "probe logger already set")?;
     log::set_max_level(log::LevelFilter::Trace);
-    let mut args = env::args().skip(1);
-    let command = args
-        .next()
-        .ok_or("usage: link_probe listen|dial|raw-oversize ...")?;
-    if command == "rendezvous" {
-        return rendezvous_probe(args.collect()).await;
+    match Cli::parse().command {
+        Command::Listen(args) => run_link(None, None, args.listen, &args.action).await,
+        Command::Dial(args) => run_link(Some(args.remote), None, args.local, &args.action).await,
+        Command::Manual(args) => {
+            let code = SessionCode::new(&args.code)?;
+            let address = JoinAddress::parse(&args.address)?;
+            run_link(None, Some((code, address)), args.local, &args.action).await
+        }
+        Command::RawOversize(args) => raw_oversize(args.remote, args.local).await,
+        Command::Rendezvous { role } => rendezvous_probe(role).await,
     }
-    let remote = if command == "dial" || command == "raw-oversize" {
-        Some(
-            args.next()
-                .ok_or("remote address required")?
-                .parse::<SocketAddr>()?,
-        )
-    } else if command == "listen" {
-        None
-    } else {
-        return Err("unknown command".into());
-    };
-    let listen = args.next().unwrap_or_else(|| "0.0.0.0:0".into()).parse()?;
-    let action = args.next().unwrap_or_else(|| "receive".into());
-    if command == "raw-oversize" {
-        return raw_oversize(remote.ok_or("remote required")?, listen).await;
-    }
-    run_link(remote, listen, &action).await
 }
 
-async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
-    let [role, rest @ ..] = args.as_slice() else {
-        return Err(
-            "usage: rendezvous bootstrap | host|join <code> <bootstrap-multiaddr> <advertise-ip>"
-                .into(),
-        );
-    };
-    let (code, bootstrap, advertise_ip) = match (role.as_str(), rest) {
-        ("bootstrap", [ip]) => (None, Vec::new(), Some(ip.parse::<std::net::IpAddr>()?)),
-        ("host" | "join", [code, bootstrap, ip]) => (Some(SessionCode::new(code)?), vec![bootstrap.clone()], Some(ip.parse::<std::net::IpAddr>()?)),
-        _ => return Err("usage: rendezvous bootstrap <advertise-ip> | host|join <code> <bootstrap-multiaddr> <advertise-ip>".into()),
+async fn rendezvous_probe(role: RendezvousRole) -> Result<(), Failure> {
+    let (role_name, code, bootstrap, ip) = match role {
+        RendezvousRole::Bootstrap { advertise_ip } => ("bootstrap", None, Vec::new(), advertise_ip),
+        RendezvousRole::Host {
+            code,
+            bootstrap,
+            advertise_ip,
+        } => (
+            "host",
+            Some(SessionCode::new(&code)?),
+            vec![bootstrap],
+            advertise_ip,
+        ),
+        RendezvousRole::Join {
+            code,
+            bootstrap,
+            advertise_ip,
+        } => (
+            "join",
+            Some(SessionCode::new(&code)?),
+            vec![bootstrap],
+            advertise_ip,
+        ),
     };
     let mut link =
         Link::new_with_bootstrap(config::BOARD, "0.0.0.0:0".parse()?, &bootstrap).await?;
@@ -99,9 +178,7 @@ async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
         link.listen_multiaddr(),
         link.local_peer_id().0
     );
-    if role == "bootstrap"
-        && let Some(ip) = advertise_ip
-    {
+    if role_name == "bootstrap" {
         let listen = link.listen_multiaddr();
         let (_, udp_and_peer) = listen
             .split_once("/udp/")
@@ -109,7 +186,7 @@ async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
         let ip_protocol = if ip.is_ipv4() { "ip4" } else { "ip6" };
         println!("BOOTSTRAP_ADDR /{ip_protocol}/{ip}/udp/{udp_and_peer}");
     }
-    if let (Some(code), Some(ip)) = (&code, advertise_ip) {
+    if let Some(code) = &code {
         link.confirm_external_address(SocketAddr::new(ip, link.listen_addr().port()))?;
         let key = ProviderKey::derive(code);
         let hex = key
@@ -132,7 +209,7 @@ async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
             event = link.next_event() => match event {
                 LinkEvent::PeerUp(peer) => {
                     println!("PeerUp peer={}", peer.0);
-                    if role != "bootstrap" { let payload = Packet::<Vec<u8>, Vec<u8>>::new(Body::Discovery(vec![role.as_bytes()[0]; 24])).encode()?; link.send(peer, &payload)?; println!("SENT peer={} len={}", peer.0, payload.len()); }
+                    if role_name != "bootstrap" { let payload = Packet::<Vec<u8>, Vec<u8>>::new(Body::Discovery(vec![role_name.as_bytes()[0]; 24])).encode()?; link.send(peer, &payload)?; println!("SENT peer={} len={}", peer.0, payload.len()); }
                 }
                 LinkEvent::PeerDown(peer) => println!("PeerDown peer={}", peer.0),
                 LinkEvent::Received(peer, bytes) => println!("Received peer={} len={}", peer.0, bytes.len()),
@@ -147,6 +224,7 @@ async fn rendezvous_probe(args: Vec<String>) -> Result<(), Failure> {
 
 async fn run_link(
     remote: Option<SocketAddr>,
+    manual_join: Option<(SessionCode, JoinAddress)>,
     listen: SocketAddr,
     action: &str,
 ) -> Result<(), Failure> {
@@ -156,8 +234,12 @@ async fn run_link(
         link.listen_addr(),
         link.local_peer_id().0
     );
+    let dialer = remote.is_some() || manual_join.is_some();
     if let Some(remote) = remote {
         link.connect(remote)?;
+    }
+    if let Some((code, address)) = manual_join {
+        link.join_session(&code, Some(&address))?;
     }
     let seconds = env::var("WB_PROBE_SECONDS")
         .ok()
@@ -171,7 +253,7 @@ async fn run_link(
     let mut interval = tokio::time::interval(POLL);
     loop {
         tokio::select! {
-            event = link.next_event() => state.event(&mut link, event, remote.is_some(), action)?,
+            event = link.next_event() => state.event(&mut link, event, dialer, action)?,
             _ = interval.tick() => {
                 let now = elapsed_ms();
                 link.tick(Time(now));
@@ -193,12 +275,12 @@ async fn run_link(
                 if !state.redialed && reconnect_trigger.as_ref().is_some_and(|path| path.exists()) {
                     state.redialed = true;
                     link.connect(remote.ok_or("redial trigger requires remote")?)?;
-                    println!("MANUAL_REDISCOVERY ms={now} restarted listener has a NEW identity");
+                    eprintln!("MANUAL_REDISCOVERY ms={now} restarted listener has a NEW identity");
                 }
                 let next = Reason::ALL.map(|reason| link.dropped(reason));
                 if next != counts {
                     counts = next;
-                    println!("Reject wrong_magic={} unknown_version={} undecodable={} foreign_board={}", counts[0], counts[1], counts[2], counts[3]);
+                    eprintln!("Reject wrong_magic={} unknown_version={} undecodable={} foreign_board={}", counts[0], counts[1], counts[2], counts[3]);
                 }
                 if let Some(down) = state.down_ms && !state.forget_observed && now - down >= config::OBSERVE_FORGET_AFTER_MS {
                     state.forget_observed = true;
@@ -248,9 +330,12 @@ impl Scenario {
                     } else if self.ups == 1 {
                         match action {
                             "send-sizes" => send(link, peer, "max", MAX_DATAGRAM)?,
+                            "manual-send" => {
+                                send(link, peer, "manual-request", MALFORMED_GOOD_SIZE)?;
+                            }
                             "send-malformed" => {
                                 link.send(peer, &[0])?;
-                                println!("SENT malformed len=1");
+                                eprintln!("SENT malformed len=1");
                                 self.followup =
                                     Some((peer, now + u64::try_from(FOLLOWUP_DELAY.as_millis())?));
                             }
@@ -265,13 +350,13 @@ impl Scenario {
                 self.down_ms.get_or_insert(now);
                 if action == "expect-oversize" {
                     // Paired with raw sender's prefix-only write and observed EOF/error.
-                    println!(
+                    eprintln!(
                         "StreamResetObserved ms={now} peer={} (PeerDown after raw oversize prefix)",
                         peer.0
                     );
                 }
                 if action == "lifecycle" {
-                    println!(
+                    eprintln!(
                         "DownSend ms={now} result={:?}",
                         link.send(peer, &valid_packet(QUEUED_SIZE)?)
                     );
@@ -279,6 +364,9 @@ impl Scenario {
             }
             LinkEvent::Received(peer, bytes) => {
                 println!("Received ms={now} peer={} len={}", peer.0, bytes.len());
+                if action == "manual-echo" {
+                    send(link, peer, "manual-reply", OVERSIZE_GOOD_SIZE)?;
+                }
             }
         }
         Ok(())
@@ -287,7 +375,11 @@ impl Scenario {
 
 fn send(link: &mut Link, peer: PeerId, label: &str, size: usize) -> Result<(), Failure> {
     link.send(peer, &valid_packet(size)?)?;
-    println!("SENT {label} len={size}");
+    if label == "max" {
+        println!("SENT {label} len={size}");
+    } else {
+        eprintln!("SENT {label} len={size}");
+    }
     Ok(())
 }
 
@@ -310,7 +402,7 @@ async fn raw_oversize(remote: SocketAddr, listen: SocketAddr) -> Result<(), Fail
         Some(remote),
     )
     .await?;
-    println!("RAW_LISTEN {}", raw.addr);
+    eprintln!("RAW_LISTEN {}", raw.addr);
     let mut stream = tokio::time::timeout(HANDSHAKE_WAIT, raw.incoming.recv())
         .await?
         .ok_or("raw driver stopped")?;
@@ -318,10 +410,10 @@ async fn raw_oversize(remote: SocketAddr, listen: SocketAddr) -> Result<(), Fail
     let length = u16::try_from(MAX_DATAGRAM + 1)?;
     stream.write_all(&length.to_be_bytes()).await?;
     stream.flush().await?;
-    println!("RAW_OVERSIZE prefix={length} body_bytes=0");
+    eprintln!("RAW_OVERSIZE prefix={length} body_bytes=0");
     let result = tokio::time::timeout(HANDSHAKE_WAIT, stream.read(&mut [0])).await?;
     match result {
-        Ok(0) | Err(_) => println!("RawStreamClosed result={result:?}"),
+        Ok(0) | Err(_) => eprintln!("RawStreamClosed result={result:?}"),
         Ok(_) => return Err("oversize stream remained readable".into()),
     }
     drop(stream);
@@ -360,6 +452,6 @@ async fn wait_raw_ready(stream: &mut raw_endpoint::Wire) -> Result<(), Failure> 
         Ok::<_, Failure>(())
     })
     .await??;
-    println!("RAW_READY receiver_announced=true");
+    eprintln!("RAW_READY receiver_announced=true");
     Ok(())
 }
