@@ -3,9 +3,9 @@
 use egui::Rect;
 use wb_core::{Page, PeerId, WorldPos};
 
-use crate::camera::{AffineCamera, Camera};
+use crate::camera::AffineCamera;
 use crate::config::{NET_OUTBOX_LIMIT, SPACE_AROUND_PAGE_PX};
-use crate::local_board::{LocalBoard, SimpleLocalBoard, StrokeAdmission};
+use crate::local_board::{SimpleLocalBoard, StrokeAdmission};
 use crate::tool::ToolState;
 
 /// Everything the window shows: the pen settings, the camera, the board with its pages and the

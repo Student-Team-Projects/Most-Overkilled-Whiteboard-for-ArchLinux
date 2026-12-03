@@ -1,6 +1,6 @@
 //! Board ops made by the app fit the network's packets.
 
-use wb_app::local_board::{LocalBoard, SimpleLocalBoard};
+use wb_app::local_board::SimpleLocalBoard;
 use wb_core::WorldPos;
 use wb_net::board_sync::BoardSync;
 

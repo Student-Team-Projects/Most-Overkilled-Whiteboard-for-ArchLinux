@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use proptest::prelude::*;
 use wb_core::{Board, Op, OpId, PeerId, TombstoneBoard};
 
-use crate::support::board::{BoardExt, OpExt, OpIdExt, oracle};
+use crate::support::board::{BoardExt, OpExt, op_id, oracle};
 use crate::support::config::{ME, PAGE_PITCH};
 
 /// Generates a module of tests that run every law on `$board`.
@@ -124,8 +124,8 @@ fn apply_any_permutation<B: Board>(ops: &[Op], delivered: &[Op]) -> Result<(), T
 }
 
 fn erase_before_add<B: Board>() {
-    let stroke = Op::stroke(OpId::of(0, 0), 1);
-    let erasure = Op::erasure(OpId::of(0, 1), OpId::of(0, 0));
+    let stroke = Op::stroke(op_id(0, 0), 1);
+    let erasure = Op::erasure(op_id(0, 1), op_id(0, 0));
 
     let mut board = B::default();
     assert!(!board.apply(erasure.clone()));
@@ -166,7 +166,7 @@ fn stamp_after_merge_is_on_top<B: Board>([a, b, _]: &[Vec<Op>; 3]) -> Result<(),
 /// would be born erased.
 fn stamp_skips_ids_of_erase_targets<B: Board>() {
     let target = OpId::new(ME, 0);
-    let mut board = B::of(&[Op::erasure(OpId::of(0, 0), target)]);
+    let mut board = B::of(&[Op::erasure(op_id(0, 0), target)]);
     let stroke = board.draw_any(ME);
     assert_ne!(stroke.id, target);
     assert_eq!(board.visible().last(), Some(&stroke));
@@ -247,7 +247,7 @@ fn page_count_is_max_of_add_pages_and_stroke_pages<B: Board>(
 /// Two peers that each add a page at the end of the same board, before hearing of each other,
 /// end with one new page.
 fn concurrent_adds_of_one_page_give_one_page<B: Board>() {
-    let shared = B::of(&[Op::page_add(OpId::of(0, 0), 3)]);
+    let shared = B::of(&[Op::page_add(op_id(0, 0), 3)]);
     let mut a = B::default().merged(&shared);
     let mut b = B::default().merged(&shared);
     a.add_pages(PeerId(1), a.page_count().saturating_add(1));
@@ -258,7 +258,7 @@ fn concurrent_adds_of_one_page_give_one_page<B: Board>() {
 /// A page owns the gap below it; a stroke above the first page still leaves one page, and one
 /// past the last page saturates.
 fn a_stroke_counts_the_page_that_holds_its_lowest_point<B: Board>() {
-    let pages = |y| B::of(&[Op::stroke_down_to(OpId::of(0, 0), 0, y)]).page_count();
+    let pages = |y| B::of(&[Op::stroke_down_to(op_id(0, 0), 0, y)]).page_count();
     assert_eq!(pages(0), 1);
     assert_eq!(pages(PAGE_PITCH - 1), 1, "the gap below page 0");
     assert_eq!(pages(PAGE_PITCH), 2);
@@ -274,17 +274,17 @@ fn a_stroke_counts_the_page_that_holds_its_lowest_point<B: Board>() {
     );
 
     let erased = B::of(&[
-        Op::stroke_down_to(OpId::of(0, 0), 0, 2 * PAGE_PITCH),
-        Op::erasure(OpId::of(0, 1), OpId::of(0, 0)),
+        Op::stroke_down_to(op_id(0, 0), 0, 2 * PAGE_PITCH),
+        Op::erasure(op_id(0, 1), op_id(0, 0)),
     ]);
     assert_eq!(erased.page_count(), 3, "an erased stroke keeps its page");
 }
 
 /// Asking for every page there can be works, and asking again changes nothing.
 fn the_most_pages_asked_for_is_u32_max<B: Board>() {
-    let mut board = B::of(&[Op::page_add(OpId::of(0, 0), u32::MAX)]);
+    let mut board = B::of(&[Op::page_add(op_id(0, 0), u32::MAX)]);
     assert_eq!(board.page_count(), u32::MAX);
     let hash = board.state_hash();
-    assert!(!board.apply(Op::page_add(OpId::of(0, 1), u32::MAX)));
+    assert!(!board.apply(Op::page_add(op_id(0, 1), u32::MAX)));
     assert_eq!(board.state_hash(), hash);
 }

@@ -2,10 +2,10 @@
 
 use proptest::prelude::*;
 use wb_net::config::{MAGIC, MAX_DATAGRAM, VERSION};
-use wb_net::{Body, EncodeError, Inbox, InboxOperations, Reject};
+use wb_net::{Body, EncodeError, Inbox, Reject};
 
 use crate::support::config::{MAX_RANDOM, OURS, OVERHEAD};
-use crate::support::envelope::{TestPacket, TestPacketExt, packet};
+use crate::support::envelope::{TestPacket, packet, valid_datagram};
 use crate::support::inbox::counts;
 
 proptest! {
@@ -61,7 +61,7 @@ proptest! {
 
 #[test]
 fn rejects_wrong_magic() {
-    let mut bytes = TestPacket::valid();
+    let mut bytes = valid_datagram();
     bytes[0] ^= 1;
     assert_eq!(TestPacket::decode(&bytes), Err(Reject::WrongMagic));
     assert_eq!(TestPacket::decode(&[]), Err(Reject::WrongMagic), "empty");
@@ -76,7 +76,7 @@ fn rejects_wrong_magic() {
 
 #[test]
 fn rejects_unknown_version_and_names_it() {
-    let mut bytes = TestPacket::valid();
+    let mut bytes = valid_datagram();
     for got in [1, VERSION + 1] {
         bytes[MAGIC.len()] = got;
         assert_eq!(
@@ -88,7 +88,7 @@ fn rejects_unknown_version_and_names_it() {
 
 #[test]
 fn rejects_body_that_is_not_exactly_one_body() {
-    let bytes = TestPacket::valid();
+    let bytes = valid_datagram();
     let cases = [
         ("truncated", bytes[..bytes.len() - 1].to_vec()),
         ("trailing byte", [&bytes[..], &[0]].concat()),

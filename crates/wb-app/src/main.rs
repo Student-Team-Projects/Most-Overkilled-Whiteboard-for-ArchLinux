@@ -12,8 +12,7 @@ use wb_app::config::{
     DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, NET_TICK_INTERVAL,
     TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
 };
-use wb_app::controller::{Controller, PageStackController};
-use wb_app::local_board::LocalBoard;
+use wb_app::controller::PageStackController;
 use wb_app::model::Model;
 use wb_app::net_thread::{Dht, NetCommand, NetEvent, NetThread};
 use wb_app::start_menu::{StartChoice, StartMenu};

@@ -1,7 +1,6 @@
 //! Raw QUIC/Noise endpoint shared by integration fixtures and the manual probe.
 use std::{error::Error, net::SocketAddr};
 
-use super::config::{RAW_COMMAND_CAPACITY, RAW_STREAM_CAPACITY};
 use futures::StreamExt;
 use libp2p::{
     Stream, StreamProtocol, SwarmBuilder,
@@ -82,8 +81,8 @@ impl RawEndpoint {
             swarm.dial(address(remote))?;
         }
         // One ready stream and one explicit disconnect command suffice for the serial scenarios.
-        let (sender, incoming) = mpsc::channel(RAW_STREAM_CAPACITY);
-        let (close, mut closing) = mpsc::channel(RAW_COMMAND_CAPACITY);
+        let (sender, incoming) = mpsc::channel(1);
+        let (close, mut closing) = mpsc::channel(1);
         let driver = tokio::spawn(async move {
             let mut connected = None;
             let mut handshakes = JoinSet::<Result<(), Failure>>::new();

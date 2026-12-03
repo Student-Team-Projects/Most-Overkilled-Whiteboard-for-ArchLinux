@@ -2,7 +2,7 @@
 
 use wb_core::{Op, OpId, TombstoneBoard};
 
-use crate::support::board::{BoardExt, OpExt, OpIdExt};
+use crate::support::board::{BoardExt, OpExt, op_id};
 use crate::support::config::ME;
 
 #[test]
@@ -24,5 +24,5 @@ fn saturated_foreign_counters_do_not_panic() {
     assert_eq!(stroke.lamport.0, u64::MAX);
     // Foreign ops are not validated, so the saturated seq hands out the foreign id again.
     assert_eq!(stroke.id, OpId::new(ME, u64::MAX));
-    let _ = board.erase(ME, OpId::of(0, 0));
+    let _ = board.erase(ME, op_id(0, 0));
 }

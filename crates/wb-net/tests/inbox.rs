@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use wb_net::config::{MAGIC, VERSION};
-use wb_net::{Body, Inbox, InboxOperations, Reject};
+use wb_net::{Body, Inbox, Reject};
 
 use crate::support::config::{MAX_DATAGRAMS, OTHER, OURS};
 use crate::support::envelope::{board_datagram, datagram, discovery_datagram};

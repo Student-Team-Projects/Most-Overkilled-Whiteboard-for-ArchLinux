@@ -9,18 +9,11 @@ use super::config::{ALICE, MAX_PAYLOAD};
 /// A packet whose discovery messages are plain bytes: the envelope never looks inside.
 pub type TestPacket = Packet<Vec<u8>>;
 
-/// Builds a small valid datagram to corrupt one byte at a time.
-pub trait TestPacketExt {
-    /// A small valid datagram to corrupt one byte at a time.
-    fn valid() -> Vec<u8>;
-}
-
-impl TestPacketExt for TestPacket {
-    fn valid() -> Vec<u8> {
-        Self::new(Body::Discovery(vec![1, 2, 3]))
-            .encode()
-            .unwrap_or_default()
-    }
+/// A small valid datagram to corrupt one byte at a time.
+pub fn valid_datagram() -> Vec<u8> {
+    TestPacket::new(Body::Discovery(vec![1, 2, 3]))
+        .encode()
+        .unwrap_or_default()
 }
 
 fn op_id() -> impl Strategy<Value = OpId> {

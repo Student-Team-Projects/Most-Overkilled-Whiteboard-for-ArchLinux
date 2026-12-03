@@ -16,4 +16,4 @@ pub mod stroke_renderer;
 pub mod tool;
 pub mod view;
 
-pub use stroke_cache::{DecodeAll, StrokeCache};
+pub use stroke_cache::DecodeAll;

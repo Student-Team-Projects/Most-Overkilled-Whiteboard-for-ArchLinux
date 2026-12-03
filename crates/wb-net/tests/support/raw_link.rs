@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 
 use futures::{AsyncReadExt, AsyncWriteExt};
 
-use super::config::{self, IDENTITY_SEED, LINK_TIMEOUT, LOCAL_LISTEN, UDP_PROBE_BUFFER};
+use super::config::{IDENTITY_SEED, LINK_TIMEOUT, LOCAL_LISTEN, UDP_PROBE_BUFFER};
 use super::link::TestLink;
 #[path = "raw_endpoint.rs"]
 mod raw_endpoint;

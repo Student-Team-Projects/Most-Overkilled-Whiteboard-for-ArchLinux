@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 use wb_core::{BoardId, PeerId, Time};
 
 use crate::{
-    Inbox, InboxOperations, Reason,
+    Inbox, Reason,
     config::{LINK_IDENTIFY, LINK_PROTOCOL, LINK_QUEUE, MAX_DATAGRAM},
     join::JoinAddress,
     rendezvous::{ProviderKey, SessionCode},
@@ -203,12 +203,12 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             .map_err(|e| LinkError::Listen(e.to_string()))?
             .build();
         swarm
-            .listen_on(Multiaddr::from_socket(listen))
+            .listen_on(quic_address(listen))
             .map_err(|e| LinkError::Listen(e.to_string()))?;
         let listen_addr = loop {
             match swarm.select_next_some().await {
                 SwarmEvent::NewListenAddr { address, .. } => {
-                    if let Some(addr) = SocketAddr::from_quic_address(&address) {
+                    if let Some(addr) = socket_address(&address) {
                         break addr;
                     }
                 }
@@ -253,7 +253,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
     /// This run's identity: the first eight bytes of SHA-256(libp2p `PeerId` bytes), big-endian.
     #[must_use]
     pub fn local_peer_id(&self) -> PeerId {
-        PeerId::from_libp2p(*self.swarm.local_peer_id())
+        peer_id(*self.swarm.local_peer_id())
     }
 
     /// The bound QUIC socket address, including the OS-selected port when requested.
@@ -265,7 +265,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
     /// The bound QUIC multiaddr qualified with this swarm's peer identity.
     #[must_use]
     pub fn listen_multiaddr(&self) -> String {
-        Multiaddr::from_socket(self.listen_addr)
+        quic_address(self.listen_addr)
             .with(Protocol::P2p(*self.swarm.local_peer_id()))
             .to_string()
     }
@@ -292,8 +292,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
         {
             return Err(LinkError::InvalidExternalAddress);
         }
-        self.swarm
-            .add_external_address(Multiaddr::from_socket(address));
+        self.swarm.add_external_address(quic_address(address));
         Ok(())
     }
 
@@ -302,7 +301,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
     /// # Errors
     /// Returns `Dial` if the local swarm cannot start the attempt. Remote failure is asynchronous.
     pub fn connect(&mut self, remote: SocketAddr) -> Result<(), LinkError> {
-        let address = Multiaddr::from_socket(remote);
+        let address = quic_address(remote);
         self.manual_addresses.insert(address.clone());
         dial(&mut self.swarm, address.into()).map_err(|e| LinkError::Dial(e.to_string()))
     }
@@ -392,7 +391,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             .peers
             .iter_mut()
             .find_map(|(id, peer_state)| {
-                (PeerId::from_libp2p(*id) == peer)
+                (peer_id(*id) == peer)
                     .then_some(peer_state.session.as_mut())
                     .flatten()
             })
@@ -671,8 +670,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
         {
             session.announced = true;
             peer.retry.up();
-            self.events
-                .push_back(LinkEvent::PeerUp(PeerId::from_libp2p(id)));
+            self.events.push_back(LinkEvent::PeerUp(peer_id(id)));
         }
     }
 
@@ -693,7 +691,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             session::Event::Frame(bytes) => {
                 if self.inbox.accept::<D>(&bytes).is_ok() && session.announced {
                     self.events
-                        .push_back(LinkEvent::Received(PeerId::from_libp2p(notice.peer), bytes));
+                        .push_back(LinkEvent::Received(peer_id(notice.peer), bytes));
                 }
             }
         }
@@ -705,8 +703,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             if let Some(session) = peer.session.take() {
                 session.abort.abort();
                 if session.announced {
-                    self.events
-                        .push_back(LinkEvent::PeerDown(PeerId::from_libp2p(id)));
+                    self.events.push_back(LinkEvent::PeerDown(peer_id(id)));
                 }
             }
             peer.supports_link = None;
@@ -724,30 +721,17 @@ fn dial(swarm: &mut Swarm<Behaviour>, dial: DialOpts) -> Result<(), libp2p::swar
     swarm.dial(dial)
 }
 
-// Private extension constructors keep backend-specific conversions out of wb-core's public API.
-trait FromLibp2p {
-    fn from_libp2p(peer: LibPeer) -> Self;
+fn peer_id(peer: LibPeer) -> PeerId {
+    let digest = Sha256::digest(peer.to_bytes());
+    let mut prefix = [0; size_of::<u64>()];
+    prefix.copy_from_slice(&digest[..size_of::<u64>()]);
+    PeerId(u64::from_be_bytes(prefix))
 }
 
-impl FromLibp2p for PeerId {
-    fn from_libp2p(peer: LibPeer) -> Self {
-        let digest = Sha256::digest(peer.to_bytes());
-        let mut prefix = [0; size_of::<u64>()];
-        prefix.copy_from_slice(&digest[..size_of::<u64>()]);
-        Self(u64::from_be_bytes(prefix))
-    }
-}
-
-trait FromSocket {
-    fn from_socket(socket: SocketAddr) -> Self;
-}
-
-impl FromSocket for Multiaddr {
-    fn from_socket(socket: SocketAddr) -> Self {
-        Self::from(socket.ip())
-            .with(Protocol::Udp(socket.port()))
-            .with(Protocol::QuicV1)
-    }
+fn quic_address(socket: SocketAddr) -> Multiaddr {
+    Multiaddr::from(socket.ip())
+        .with(Protocol::Udp(socket.port()))
+        .with(Protocol::QuicV1)
 }
 
 fn parse_bootstrap(value: &str) -> Result<(LibPeer, Multiaddr), LinkError> {
@@ -759,23 +743,17 @@ fn parse_bootstrap(value: &str) -> Result<(LibPeer, Multiaddr), LinkError> {
     Ok((peer, address))
 }
 
-trait FromQuicAddress: Sized {
-    fn from_quic_address(addr: &Multiaddr) -> Option<Self>;
-}
-
-impl FromQuicAddress for SocketAddr {
-    fn from_quic_address(addr: &Multiaddr) -> Option<Self> {
-        let mut parts = addr.iter();
-        let ip = match parts.next()? {
-            Protocol::Ip4(ip) => ip.into(),
-            Protocol::Ip6(ip) => ip.into(),
-            _ => return None,
-        };
-        let Protocol::Udp(port) = parts.next()? else {
-            return None;
-        };
-        Some(Self::new(ip, port))
-    }
+fn socket_address(addr: &Multiaddr) -> Option<SocketAddr> {
+    let mut parts = addr.iter();
+    let ip = match parts.next()? {
+        Protocol::Ip4(ip) => ip.into(),
+        Protocol::Ip6(ip) => ip.into(),
+        _ => return None,
+    };
+    let Protocol::Udp(port) = parts.next()? else {
+        return None;
+    };
+    Some(SocketAddr::new(ip, port))
 }
 
 // R2 exception: injected retry deadlines are private policy; public wire tests cover their integration.

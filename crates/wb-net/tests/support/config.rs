@@ -142,11 +142,6 @@ pub const KADEMLIA_RETRY_WINDOW: std::time::Duration = std::time::Duration::from
 /// Maximum observation window for the retried bootstrap dial.
 pub const BOOTSTRAP_RETRY_OBSERVATION: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Completed raw-peer streams waiting for a consumer.
-pub const RAW_STREAM_CAPACITY: usize = 1;
-/// Pending raw-peer disconnect commands.
-pub const RAW_COMMAND_CAPACITY: usize = 1;
-
 /// A Wi-Fi interface address on a home LAN.
 pub const WIFI: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 83, 209));
 /// A Docker bridge address, also up on the machine.
