@@ -2,7 +2,7 @@
 
 use std::{
     io::{self, Write},
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::mpsc,
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
@@ -16,7 +16,9 @@ use tokio::{
 use wb_core::{BoardId, Op, PeerId, Time};
 use wb_net::{Libp2pLink, LinkEvent, SendError, board_sync::BoardSync, join::JoinCommand};
 
-use crate::config::{NET_COMMAND_QUEUE, NET_EVENT_QUEUE, NET_OUTBOX_LIMIT, NET_TICK_INTERVAL};
+use crate::config::{
+    DHT_REJOIN_INTERVAL, NET_COMMAND_QUEUE, NET_EVENT_QUEUE, NET_OUTBOX_LIMIT, NET_TICK_INTERVAL,
+};
 use crate::net_queues::{EventBacklog, Outbox};
 
 type Link = Libp2pLink<Vec<u8>, Vec<u8>>;
@@ -34,8 +36,13 @@ pub enum NetCommand {
 /// What the network thread tells the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NetEvent {
-    /// The link listens on this address; port 0 was replaced by the port the OS chose.
-    Listening(SocketAddr),
+    /// The link listens here.
+    Listening {
+        /// The bound address; port 0 was replaced by the port the OS chose.
+        address: SocketAddr,
+        /// The same as a QUIC multiaddr with this peer's libp2p id, for use as a bootstrap node.
+        multiaddr: String,
+    },
     /// This many peers are connected now.
     Peers(usize),
     /// An op from another peer, not seen before.
@@ -98,6 +105,18 @@ impl Default for ElapsedTime {
     }
 }
 
+/// How the network thread joins the Kademlia DHT, where peers find a board by its session code.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Dht {
+    /// Bootstrap nodes as `/p2p`-qualified QUIC multiaddrs (see `bootstrap::NetConfig`); the
+    /// link resolves `/dns4` names itself. An entry it cannot parse stops the link from starting.
+    /// Empty: the DHT knows only peers that connect.
+    pub bootstrap: Vec<String>,
+    /// The IP others reach this peer at. With the listening port it goes into the provider record
+    /// a join publishes. `None`: a join without an address fails, since nobody could dial back.
+    pub advertise: Option<IpAddr>,
+}
+
 /// Owns the dedicated thread that constructs and polls the network link and keeps one board in
 /// sync over it (`BoardSync`).
 ///
@@ -126,17 +145,18 @@ impl NetThread {
     /// # Errors
     /// Returns a thread, runtime, or link construction error.
     pub fn start(board: BoardId, listen: SocketAddr) -> Result<Self, NetThreadError> {
-        Self::start_for_board(board, listen, || {})
+        Self::start_for_board(board, listen, Dht::default(), || {})
     }
 
-    /// Starts a network thread for `board` that calls `wake` after each event it sends, so a
-    /// UI can repaint.
+    /// Starts a network thread for `board` that joins the DHT as `dht` says and calls `wake`
+    /// after each event it sends, so a UI can repaint.
     ///
     /// # Errors
     /// Returns a thread, runtime, or link construction error.
     pub fn start_for_board<W>(
         board: BoardId,
         listen: SocketAddr,
+        dht: Dht,
         wake: W,
     ) -> Result<Self, NetThreadError>
     where
@@ -149,6 +169,7 @@ impl NetThread {
             move || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
             || Builder::new_current_thread().enable_all().build(),
             Libp2pLink::tick,
+            dht,
             wake,
         )
     }
@@ -190,7 +211,15 @@ impl NetThread {
         R: FnOnce() -> io::Result<Runtime> + Send + 'static,
         T: FnMut(&mut Link, Time) + Send + 'static,
     {
-        Self::spawn(board, listen, source, build_runtime, tick, || {})
+        Self::spawn(
+            board,
+            listen,
+            source,
+            build_runtime,
+            tick,
+            Dht::default(),
+            || {},
+        )
     }
 
     fn spawn<F, R, T, W>(
@@ -199,6 +228,7 @@ impl NetThread {
         source: F,
         build_runtime: R,
         mut tick: T,
+        dht: Dht,
         wake: W,
     ) -> Result<Self, NetThreadError>
     where
@@ -222,7 +252,9 @@ impl NetThread {
                         return;
                     }
                 };
-                let link = runtime.block_on(Link::new(board, listen));
+                log::info!("joining the DHT through {} bootstrap nodes", dht.bootstrap.len());
+                let link =
+                    runtime.block_on(Link::new_with_bootstrap(board, listen, &dht.bootstrap));
                 let mut link = match link {
                     Ok(link) => link,
                     Err(error) => {
@@ -244,8 +276,14 @@ impl NetThread {
                         link.listen_addr().port(),
                         link.local_peer_id()
                     );
+                    advertise(&mut link, dht.advertise);
                     let mut backlog = EventBacklog::new(NET_EVENT_QUEUE);
-                    backlog.push(NetEvent::Listening(link.listen_addr()));
+                    backlog.push(NetEvent::Listening {
+                        address: link.listen_addr(),
+                        multiaddr: link.listen_multiaddr(),
+                    });
+                    let mut joined: Option<JoinCommand> = None;
+                    let mut rejoin = tokio::time::interval(DHT_REJOIN_INTERVAL);
                     loop {
                         hand_to_ui(&mut backlog, &events_tx, &wake);
                         tokio::select! {
@@ -254,9 +292,10 @@ impl NetThread {
                                 backlog.extend(sync_link_event(&mut sync, event));
                             }
                             Some(command) = commands_rx.recv() => {
-                                backlog.extend(run_command(&mut link, &mut sync, command));
+                                backlog.extend(run_command(&mut link, &mut sync, &mut joined, command));
                             }
                             _ = interval.tick() => tick(&mut link, clock.now()),
+                            _ = rejoin.tick() => rejoin_while_alone(&mut link, &sync, joined.as_ref()),
                         }
                         send_to_peers(&mut link, &mut sync);
                     }
@@ -393,36 +432,73 @@ fn send_to_peers(link: &mut Link, sync: &mut BoardSync) {
     });
 }
 
-fn sync_link_event(sync: &mut BoardSync, event: LinkEvent) -> Option<NetEvent> {
-    match event {
+/// Tells the link that peers reach it at `ip` on its listening port, for DHT provider records.
+fn advertise(link: &mut Link, ip: Option<IpAddr>) {
+    let Some(ip) = ip else {
+        log::info!("no address to advertise: joining by code alone is off");
+        return;
+    };
+    let address = SocketAddr::new(ip, link.listen_addr().port());
+    match link.confirm_external_address(address) {
+        Ok(()) => log::info!("advertising {address} in the DHT"),
+        Err(error) => log::warn!("cannot advertise {address}: {error}"),
+    }
+}
+
+/// Feeds `event` to the sync; returns the app events it causes: the peer count of this board
+/// when it changes, and a new remote op.
+fn sync_link_event(sync: &mut BoardSync, event: LinkEvent) -> Vec<NetEvent> {
+    let peers_before = sync.peer_count();
+    let op = match event {
         LinkEvent::PeerUp(peer) => {
+            log::debug!("{peer:?} connected, greeting it");
             sync.peer_up(peer);
-            log::info!("{peer:?} connected; {} peers", sync.peer_count());
-            Some(NetEvent::Peers(sync.peer_count()))
+            None
         }
         LinkEvent::PeerDown(peer) => {
+            log::debug!("{peer:?} disconnected");
             sync.peer_down(peer);
-            log::info!("{peer:?} disconnected; {} peers", sync.peer_count());
-            Some(NetEvent::Peers(sync.peer_count()))
+            None
         }
         LinkEvent::Received(peer, bytes) => {
             let op = sync.receive(peer, &bytes);
             match &op {
                 Some(op) => log::debug!("new op from {peer:?}: {}", op_kind(op)),
-                None => log::debug!("{} bytes from {peer:?}: known op or not one", bytes.len()),
+                None => log::debug!("{} bytes from {peer:?}: no new op", bytes.len()),
             }
-            op.map(NetEvent::RemoteOp)
+            op
         }
+    };
+    let mut events = Vec::new();
+    if sync.peer_count() != peers_before {
+        log::info!("{} peers of this board", sync.peer_count());
+        events.push(NetEvent::Peers(sync.peer_count()));
     }
+    events.extend(op.map(NetEvent::RemoteOp));
+    events
 }
 
-fn run_command(link: &mut Link, sync: &mut BoardSync, command: NetCommand) -> Option<NetEvent> {
+/// Carries out `command`. A join that starts is kept in `joined`, for `rejoin_while_alone`.
+fn run_command(
+    link: &mut Link,
+    sync: &mut BoardSync,
+    joined: &mut Option<JoinCommand>,
+    command: NetCommand,
+) -> Option<NetEvent> {
     let failure = match command {
         NetCommand::Join(join) => {
-            log::info!("joining a session, dialing {:?}", join.address());
-            link.join_session(join.session_code(), join.address())
+            match join.address() {
+                Some(address) => log::info!("joining: dialing {address:?}, looking the code up"),
+                None => log::info!("joining: publishing and looking the code up in the DHT"),
+            }
+            let failure = link
+                .join_session(join.session_code(), join.address())
                 .err()
-                .map(|error| format!("cannot join: {error}"))
+                .map(|error| format!("cannot join: {error}"));
+            if failure.is_none() {
+                *joined = Some(join);
+            }
+            failure
         }
         NetCommand::Publish(op) => {
             log::debug!("publishing a local {}", op_kind(&op));
@@ -435,6 +511,18 @@ fn run_command(link: &mut Link, sync: &mut BoardSync, command: NetCommand) -> Op
         log::warn!("{failure}");
     }
     failure.map(NetEvent::Failed)
+}
+
+/// Publishes and looks up `joined` again while no peer of the board is connected: the first try
+/// usually runs before the DHT has any neighbours, and finds nobody.
+fn rejoin_while_alone(link: &mut Link, sync: &BoardSync, joined: Option<&JoinCommand>) {
+    let Some(join) = joined.filter(|_| sync.peer_count() == 0) else {
+        return;
+    };
+    log::debug!("no peers yet: publishing and looking the code up again");
+    if let Err(error) = link.join_session(join.session_code(), join.address()) {
+        log::debug!("rejoin failed: {error}");
+    }
 }
 
 fn op_kind(op: &Op) -> &'static str {

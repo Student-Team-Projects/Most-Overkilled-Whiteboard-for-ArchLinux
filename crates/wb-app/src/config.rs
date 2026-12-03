@@ -18,6 +18,9 @@ pub const NET_OUTBOX_LIMIT: usize = 256;
 /// Events the network thread queues for the UI at most; past that it stops reading the link
 /// until the UI catches up.
 pub const NET_EVENT_QUEUE: usize = 256;
+/// While a joined board has no peers, how often the network thread publishes it in the DHT and
+/// looks it up again: the first try usually runs before the DHT has any neighbours.
+pub const DHT_REJOIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Commands the network thread queues before the app keeps the rest in its outbox.
 pub const NET_COMMAND_QUEUE: usize = 64;

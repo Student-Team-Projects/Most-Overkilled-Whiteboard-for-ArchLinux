@@ -7,6 +7,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
 
 use tracing_subscriber::EnvFilter;
+use wb_app::bootstrap::NetConfig;
 use wb_app::config::{
     DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, NET_TICK_INTERVAL,
     TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
@@ -14,12 +15,13 @@ use wb_app::config::{
 use wb_app::controller::{Controller, PageStackController};
 use wb_app::local_board::LocalBoard;
 use wb_app::model::Model;
-use wb_app::net_thread::{NetCommand, NetEvent, NetThread};
+use wb_app::net_thread::{Dht, NetCommand, NetEvent, NetThread};
 use wb_app::start_menu::{StartChoice, StartMenu};
 use wb_app::view;
 use wb_app::view::action_bar::SessionStatus;
 use wb_app::view::start_menu::MenuAction;
 use wb_core::PeerId;
+use wb_net::join::JoinCommand;
 
 enum App {
     Menu(StartMenu),
@@ -67,19 +69,27 @@ impl BoardScreen {
     /// join starts right away.
     fn new(session: StartChoice, ui: egui::Context) -> Self {
         let board = session.session_code().board_id();
-        let started =
-            NetThread::start_for_board(board, NET_LISTEN_ADDRESS, move || ui.request_repaint());
+        let dht = Dht {
+            bootstrap: NetConfig::load().bootstrap,
+            advertise: wb_net::lan::local_ip(),
+        };
+        let started = NetThread::start_for_board(board, NET_LISTEN_ADDRESS, dht, move || {
+            ui.request_repaint();
+        });
         let me = started
             .as_ref()
             .map_or_else(|_| random_peer_id(), NetThread::local_peer_id);
-        let (net, problem) = match started {
-            Ok(mut net) => {
-                if let StartChoice::Join(join) = &session {
-                    net.send(NetCommand::Join(join.clone()));
-                }
+        let join = match &session {
+            StartChoice::Join(join) => Ok(join.clone()),
+            StartChoice::NewBoard(code) => JoinCommand::parse(&format!("join {}", code.as_str())),
+        };
+        let (net, problem) = match (started, join) {
+            (Ok(mut net), Ok(join)) => {
+                net.send(NetCommand::Join(join));
                 (Some(net), None)
             }
-            Err(error) => (None, Some(error.to_string())),
+            (Ok(net), Err(error)) => (Some(net), Some(error.to_string())),
+            (Err(error), _) => (None, Some(error.to_string())),
         };
         Self {
             model: Model::new(me),
@@ -96,7 +106,9 @@ impl BoardScreen {
         let Some(net) = &mut self.net else { return };
         while let Some(event) = net.try_recv() {
             match event {
-                NetEvent::Listening(listening) => {
+                NetEvent::Listening {
+                    address: listening, ..
+                } => {
                     self.address =
                         wb_net::lan::local_ip().map(|ip| SocketAddr::new(ip, listening.port()));
                     if self.address.is_none() {
