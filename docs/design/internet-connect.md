@@ -15,14 +15,14 @@ sequenceDiagram
     A->>K: provide under hashed session key
     B->>K: find providers under hashed session key
     B->>A: direct QUIC dial
-    Note over A,B: if AutoNAT says private: reserve Circuit Relay v2 path
+    Note over A,B: if a relay is configured: reserve Circuit Relay v2 immediately; AutoNAT does not gate reservation
     A->>B: DCUtR upgrade attempt
     B-->>A: PeerUp over direct path, or remain on relay
     A-->>B: Noise-encrypted protocol messages
 ```
 
-Connection order: direct dial; if AutoNAT reports private, reserve a relay; try DCUtR; remain on
-relay if the upgrade fails. Homelab bootstrap and Circuit Relay v2 addresses live only in a user TOML config file in the
+Connection order: direct dial; if a relay is configured, reserve it immediately without waiting
+for AutoNAT; try DCUtR; remain on relay if the upgrade fails. Homelab bootstrap and Circuit Relay v2 addresses live only in a user TOML config file in the
 user config directory (for example, `bootstrap = ["<multiaddr>"]`); it is never committed to the
 repo. The devnet supplies its own config file. With no user config file, use Amino bootstrap and
 manual join only; relay is unavailable. Manual join is `join <code> [ip:port | multiaddr]`; translate `ip:port` to
@@ -55,8 +55,8 @@ when direct paths fail.
 | Both public | direct | QUIC dial with Noise encryption |
 | One behind cone NAT | DCUtR | AutoNAT identifies private reachability; DCUtR coordinates the direct attempt |
 | Both cone NAT | DCUtR | DCUtR coordinates simultaneous outbound traffic through mappings |
-| One symmetric NAT | relay | AutoNAT prompts relay reservation; try DCUtR, remain relayed if it fails |
-| Both symmetric NAT | relay | DCUtR may fail; Circuit Relay v2 carries the connection |
+| One symmetric NAT | relay | Reserve a configured relay immediately, regardless of AutoNAT; try DCUtR, remain relayed if it fails |
+| Both symmetric NAT | relay | Reserve a configured relay immediately; DCUtR may fail, and Circuit Relay v2 carries the connection |
 | UDP blocked | fails | QUIC-only transport (ADR 0031); Circuit Relay v2 also uses QUIC |
 
 Probe-lab DCUtR success rates: **82.9%** for port-restricted cone NAT and **39.7%** for symmetric

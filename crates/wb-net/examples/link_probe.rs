@@ -330,6 +330,9 @@ impl Scenario {
                     } else if self.ups == 1 {
                         match action {
                             "send-sizes" => send(link, peer, "max", MAX_DATAGRAM)?,
+                            "manual-send" => {
+                                send(link, peer, "manual-request", MALFORMED_GOOD_SIZE)?;
+                            }
                             "send-malformed" => {
                                 link.send(peer, &[0])?;
                                 eprintln!("SENT malformed len=1");
@@ -361,6 +364,9 @@ impl Scenario {
             }
             LinkEvent::Received(peer, bytes) => {
                 println!("Received ms={now} peer={} len={}", peer.0, bytes.len());
+                if action == "manual-echo" {
+                    send(link, peer, "manual-reply", OVERSIZE_GOOD_SIZE)?;
+                }
             }
         }
         Ok(())
