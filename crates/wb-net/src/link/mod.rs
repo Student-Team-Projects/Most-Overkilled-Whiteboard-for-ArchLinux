@@ -92,38 +92,11 @@ pub enum LinkError {
 }
 
 #[derive(NetworkBehaviour)]
-#[behaviour(to_swarm = "BehaviourEvent")]
 struct Behaviour {
     dial_gate: dial_gate::DialGate,
     identify: identify::Behaviour,
     streams: libp2p_stream::Behaviour,
     kad: kad::Behaviour<MemoryStore>,
-}
-
-enum BehaviourEvent {
-    Identify(Box<identify::Event>),
-    Kad(Box<kad::Event>),
-    Streams,
-}
-impl From<identify::Event> for BehaviourEvent {
-    fn from(event: identify::Event) -> Self {
-        Self::Identify(Box::new(event))
-    }
-}
-impl From<kad::Event> for BehaviourEvent {
-    fn from(event: kad::Event) -> Self {
-        Self::Kad(Box::new(event))
-    }
-}
-impl From<()> for BehaviourEvent {
-    fn from((): ()) -> Self {
-        Self::Streams
-    }
-}
-impl From<std::convert::Infallible> for BehaviourEvent {
-    fn from(event: std::convert::Infallible) -> Self {
-        match event {}
-    }
 }
 
 struct Peer {
@@ -524,36 +497,35 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                     peer.retry.down(self.now);
                 }
             }
-            SwarmEvent::Behaviour(BehaviourEvent::Identify(event)) => {
-                if let identify::Event::Received {
-                    peer_id: id, info, ..
-                } = *event
-                {
-                    let Some(peer) = self.peers.get_mut(&id) else {
-                        return;
-                    };
-                    if !self.swarm.is_connected(&id) {
-                        return;
-                    }
-                    peer.identified = true;
-                    peer.supports_link = info
-                        .protocols
-                        .iter()
-                        .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL));
-                    for addr in info.listen_addrs {
-                        if !peer.addresses.contains(&addr) {
-                            peer.addresses.push(addr.clone());
-                        }
-                    }
-                    // A deterministic opener avoids competing streams, but the transport may
-                    // be a Kademlia-only bootstrap that never registered the board protocol.
-                    if peer.supports_link && self.swarm.local_peer_id() < &id {
-                        self.start_session(id, None);
-                    }
-                    self.announce(id);
+            SwarmEvent::Behaviour(BehaviourEvent::Identify(identify::Event::Received {
+                peer_id: id,
+                info,
+                ..
+            })) => {
+                let Some(peer) = self.peers.get_mut(&id) else {
+                    return;
+                };
+                if !self.swarm.is_connected(&id) {
+                    return;
                 }
+                peer.identified = true;
+                peer.supports_link = info
+                    .protocols
+                    .iter()
+                    .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL));
+                for addr in info.listen_addrs {
+                    if !peer.addresses.contains(&addr) {
+                        peer.addresses.push(addr.clone());
+                    }
+                }
+                // A deterministic opener avoids competing streams, but the transport may
+                // be a Kademlia-only bootstrap that never registered the board protocol.
+                if peer.supports_link && self.swarm.local_peer_id() < &id {
+                    self.start_session(id, None);
+                }
+                self.announce(id);
             }
-            SwarmEvent::Behaviour(BehaviourEvent::Kad(event)) => self.kad_event(*event),
+            SwarmEvent::Behaviour(BehaviourEvent::Kad(event)) => self.kad_event(event),
             _ => {}
         }
     }
