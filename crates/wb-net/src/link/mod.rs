@@ -4,7 +4,7 @@ mod retry;
 mod session;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     marker::PhantomData,
     net::SocketAddr,
     str::FromStr,
@@ -102,7 +102,9 @@ struct Behaviour {
 struct Peer {
     addresses: Vec<Multiaddr>,
     retry: Retry,
-    identified: bool,
+    supports_link: Option<bool>,
+    manual: bool,
+    provider: bool,
     session: Option<Session>,
 }
 impl Peer {
@@ -110,7 +112,9 @@ impl Peer {
         Self {
             addresses: Vec::new(),
             retry: Retry::new(),
-            identified: false,
+            supports_link: None,
+            manual: false,
+            provider: false,
             session: None,
         }
     }
@@ -135,6 +139,8 @@ pub struct Libp2pLink<D, S> {
     notice_tx: mpsc::Sender<session::Notice>,
     peers: HashMap<LibPeer, Peer>,
     events: VecDeque<LinkEvent>,
+    manual_addresses: HashSet<Multiaddr>,
+    provider_key: Option<kad::RecordKey>,
     inbox: Inbox,
     now: Time,
     generation: u64,
@@ -234,6 +240,8 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
             notice_tx,
             peers,
             events: VecDeque::new(),
+            manual_addresses: HashSet::new(),
+            provider_key: None,
             inbox: Inbox::new(board),
             now: Time(0),
             generation: 0,
@@ -289,13 +297,14 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         Ok(())
     }
 
-    /// Starts a direct QUIC dial. Discovery and manual-join parsing belong to a higher layer.
+    /// Qualifies a manual endpoint for an outbound board session and starts a QUIC dial.
     ///
     /// # Errors
     /// Returns `Dial` if the local swarm cannot start the attempt. Remote failure is asynchronous.
     pub fn connect(&mut self, remote: SocketAddr) -> Result<(), LinkError> {
-        dial(&mut self.swarm, Multiaddr::from_socket(remote).into())
-            .map_err(|e| LinkError::Dial(e.to_string()))
+        let address = Multiaddr::from_socket(remote);
+        self.manual_addresses.insert(address.clone());
+        dial(&mut self.swarm, address.into()).map_err(|e| LinkError::Dial(e.to_string()))
     }
 
     /// Announces this peer and searches the DHT for peers using the session code.
@@ -324,6 +333,12 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         } else if address.is_none() {
             return Err(LinkError::NoExternalAddress);
         }
+        if self.provider_key.as_ref() != Some(&key) {
+            for peer in self.peers.values_mut() {
+                peer.provider = false;
+            }
+        }
+        self.provider_key = Some(key.clone());
         self.swarm.behaviour_mut().kad.get_providers(key);
         if let Some(JoinAddress::Multiaddr(address)) = address {
             let mut address = Multiaddr::from_str(address.as_str())
@@ -335,14 +350,24 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                     .kad
                     .add_address(&peer, address.clone());
                 let state = self.peers.entry(peer).or_insert_with(Peer::new);
+                state.manual = true;
                 if !state.addresses.contains(&address) {
                     state.addresses.push(address.clone());
+                }
+                if self.swarm.is_connected(&peer) {
+                    self.open_qualified(peer);
+                    return Ok(());
                 }
                 address = address.with(Protocol::P2p(peer));
                 Some(peer)
             } else {
                 None
             };
+            let mut endpoint = address.clone();
+            if matches!(endpoint.iter().last(), Some(Protocol::P2p(_))) {
+                endpoint.pop();
+            }
+            self.manual_addresses.insert(endpoint);
             if let Err(error) = dial(&mut self.swarm, address.into()) {
                 if let Some(peer) = manual_peer
                     && !matches!(&error, libp2p::swarm::DialError::DialPeerConditionFalse(_))
@@ -408,14 +433,27 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
     }
 
     fn reconnect_due(&mut self) {
+        let mut open = Vec::new();
         for (id, peer) in &mut self.peers {
-            if !self.swarm.is_connected(id) && peer.retry.due(self.now) {
+            let connected = self.swarm.is_connected(id);
+            // Do not consume a due retry while an old transport is still closing.
+            if (connected && (peer.supports_link.is_none() || peer.session.is_some()))
+                || !peer.retry.due(self.now)
+            {
+                continue;
+            }
+            if connected {
+                open.push(*id);
+            } else {
                 let dial = DialOpts::peer_id(*id)
                     .addresses(peer.addresses.clone())
                     .extend_addresses_through_behaviour()
                     .build();
                 let _ = self::dial(&mut self.swarm, dial);
             }
+        }
+        for peer in open {
+            self.open_qualified(peer);
         }
     }
 
@@ -433,10 +471,17 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 Some((peer, stream)) = self.incoming.next() => self.start_session(peer, Some(stream)),
                 Some(notice) = self.notices.recv() => self.notice(notice),
                 Some((peer, generation, finished)) = self.jobs.next(), if !self.jobs.is_empty() => {
-                    if finished && self.peers.get(&peer).and_then(|p| p.session.as_ref())
-                        .is_some_and(|s| s.generation == generation) {
-                        self.down(peer);
-                        let _ = self.swarm.disconnect_peer_id(peer);
+                    if finished && let Some(state) = self.peers.get_mut(&peer)
+                        && state.session.as_ref().is_some_and(|s| s.generation == generation) {
+                        if state.session.as_ref().is_some_and(|s| !s.announced) {
+                            // A competing outbound stream can be reset before the preferred
+                            // inbound stream arrives. Keep the transport and Identify state.
+                            state.session = None;
+                            state.retry.down(self.now);
+                        } else {
+                            self.down(peer);
+                            let _ = self.swarm.disconnect_peer_id(peer);
+                        }
                     }
                 }
             }
@@ -455,10 +500,14 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 // A successful authenticated QUIC connection is contact, even while its
                 // whiteboard stream is still negotiating.
                 peer.retry.up();
-                if let ConnectedPoint::Dialer { address, .. } = endpoint
-                    && !peer.addresses.contains(&address)
-                {
-                    peer.addresses.push(address);
+                if let ConnectedPoint::Dialer { mut address, .. } = endpoint {
+                    if matches!(address.iter().last(), Some(Protocol::P2p(_))) {
+                        address.pop();
+                    }
+                    peer.manual |= self.manual_addresses.contains(&address);
+                    if !peer.addresses.contains(&address) {
+                        peer.addresses.push(address);
+                    }
                 }
             }
             SwarmEvent::ConnectionClosed {
@@ -493,21 +542,17 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 if !self.swarm.is_connected(&id) {
                     return;
                 }
-                peer.identified = true;
-                let supports_link = info
-                    .protocols
-                    .iter()
-                    .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL));
+                peer.supports_link = Some(
+                    info.protocols
+                        .iter()
+                        .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL)),
+                );
                 for addr in info.listen_addrs {
                     if !peer.addresses.contains(&addr) {
                         peer.addresses.push(addr.clone());
                     }
                 }
-                // A deterministic opener avoids competing streams, but the transport may
-                // be a Kademlia-only bootstrap that never registered the board protocol.
-                if supports_link && self.swarm.local_peer_id() < &id {
-                    self.start_session(id, None);
-                }
+                self.open_qualified(id);
                 self.announce(id);
             }
             SwarmEvent::Behaviour(BehaviourEvent::Kad(event)) => self.kad_event(event),
@@ -519,18 +564,18 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         if let kad::Event::OutboundQueryProgressed { result, .. } = event {
             match result {
                 kad::QueryResult::StartProviding(Ok(announced)) => {
+                    log::debug!("provider announcement completed");
                     // The first lookup may finish before this provider reaches the DHT.
-                    self.swarm.behaviour_mut().kad.get_providers(announced.key);
+                    if self.provider_key.as_ref() == Some(&announced.key) {
+                        self.swarm.behaviour_mut().kad.get_providers(announced.key);
+                    }
                 }
                 kad::QueryResult::GetProviders(Ok(kad::GetProvidersOk::FoundProviders {
+                    key,
                     providers,
-                    ..
-                })) => {
+                })) if self.provider_key.as_ref() == Some(&key) => {
                     for peer in providers {
-                        if peer == *self.swarm.local_peer_id()
-                            || self.peers.contains_key(&peer)
-                            || self.swarm.is_connected(&peer)
-                        {
+                        if peer == *self.swarm.local_peer_id() {
                             continue;
                         }
                         let dial = DialOpts::peer_id(peer).build();
@@ -547,7 +592,21 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                                 libp2p::core::Endpoint::Dialer,
                             )
                             .unwrap_or_default();
-                        self.peers.entry(peer).or_insert_with(Peer::new).addresses = addresses;
+                        let state = self.peers.entry(peer).or_insert_with(Peer::new);
+                        let was_provider = state.provider;
+                        state.provider = true;
+                        for address in addresses {
+                            if !state.addresses.contains(&address) {
+                                state.addresses.push(address);
+                            }
+                        }
+                        if self.swarm.is_connected(&peer) {
+                            self.open_qualified(peer);
+                            continue;
+                        }
+                        if was_provider {
+                            continue;
+                        }
                         if let Err(error) = self.swarm.dial(dial)
                             // A pending Kademlia dial can finish normally; only failure starts backoff.
                             && !matches!(error, libp2p::swarm::DialError::DialPeerConditionFalse(_))
@@ -557,8 +616,21 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                         }
                     }
                 }
+                kad::QueryResult::GetProviders(Ok(
+                    kad::GetProvidersOk::FinishedWithNoAdditionalRecord { .. },
+                )) => {
+                    log::debug!("provider lookup completed");
+                }
                 _ => {}
             }
+        }
+    }
+
+    fn open_qualified(&mut self, peer: LibPeer) {
+        if self.peers.get(&peer).is_some_and(|state| {
+            (state.manual || state.provider) && state.supports_link == Some(true)
+        }) {
+            self.start_session(peer, None);
         }
     }
 
@@ -566,8 +638,13 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         let Some(state) = self.peers.get_mut(&peer) else {
             return;
         };
-        if state.session.is_some() {
-            return;
+        if let Some(session) = &state.session {
+            // Either qualified side may open. If both do, retain the lower peer's
+            // outbound stream, regardless of which stream finished negotiating first.
+            if inbound.is_none() || !session.outbound || self.swarm.local_peer_id() < &peer {
+                return;
+            }
+            session.abort.abort();
         }
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -590,7 +667,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         if let Some(session) = peer
             .session
             .as_mut()
-            .filter(|s| s.ready && !s.announced && peer.identified)
+            .filter(|s| s.ready && !s.announced && peer.supports_link.is_some())
         {
             session.announced = true;
             peer.retry.up();
@@ -632,7 +709,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                         .push_back(LinkEvent::PeerDown(PeerId::from_libp2p(id)));
                 }
             }
-            peer.identified = false;
+            peer.supports_link = None;
             peer.retry.down(self.now);
         }
     }

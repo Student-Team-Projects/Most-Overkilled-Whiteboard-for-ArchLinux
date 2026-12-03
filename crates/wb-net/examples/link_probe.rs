@@ -110,10 +110,13 @@ fn parse_socket_addr(value: &str) -> Result<SocketAddr, String> {
 struct ProbeLogger;
 impl log::Log for ProbeLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.target() == "quinn_proto::endpoint"
+        metadata.target() == "quinn_proto::endpoint" || metadata.target() == "wb_net::link"
     }
     fn log(&self, record: &log::Record<'_>) {
-        if self.enabled(record.metadata()) && record.args().to_string().starts_with("initial_dcid=")
+        if record.target() == "wb_net::link" {
+            println!("DHT {}", record.args());
+        } else if self.enabled(record.metadata())
+            && record.args().to_string().starts_with("initial_dcid=")
         {
             println!("Attempt ms={} {}", elapsed_ms(), record.args());
         }
@@ -199,7 +202,12 @@ async fn rendezvous_probe(role: RendezvousRole) -> Result<(), Failure> {
         println!("PROVIDER_KEY {hex}");
         link.join_session(code, None)?;
     }
-    let stop = tokio::time::sleep(std::time::Duration::from_secs(config::RENDEZVOUS_SECONDS));
+    let seconds = env::var("WB_PROBE_SECONDS")
+        .ok()
+        .map(|value| value.parse::<u64>())
+        .transpose()?
+        .unwrap_or(config::RENDEZVOUS_SECONDS);
+    let stop = tokio::time::sleep(std::time::Duration::from_secs(seconds));
     tokio::pin!(stop);
     let started = Instant::now();
     let mut tick = tokio::time::interval(POLL);
@@ -395,6 +403,7 @@ async fn raw_oversize(remote: SocketAddr, listen: SocketAddr) -> Result<(), Fail
         libp2p::identity::Keypair::generate_ed25519(),
         listen,
         Some(remote),
+        true,
     )
     .await?;
     eprintln!("RAW_LISTEN {}", raw.addr);

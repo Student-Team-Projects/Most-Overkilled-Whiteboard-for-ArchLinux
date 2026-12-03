@@ -12,7 +12,7 @@ FINALIZED=0
 CHECKS=(
   'build rendezvous probe'
   'bootstrap starts and advertises a reachable address'
-  'peer A connects to bootstrap'
+  'peer A publishes through bootstrap'
   'peer B joins the same session'
   'A and B discover each other through Kademlia provider lookup'
   'A and B receive an envelope in both directions'
@@ -93,24 +93,23 @@ BOOTSTRAP=$(awk '/^BOOTSTRAP_ADDR / {print $2; exit}' "$LOGS/bootstrap")
 if [[ -n "${WB_RENDEZVOUS_BOOTSTRAP_OVERRIDE:-}" ]]; then BOOTSTRAP=$WB_RENDEZVOUS_BOOTSTRAP_OVERRIDE; fi
 check 'bootstrap starts and advertises a reachable address' grep -q '^BOOTSTRAP_ADDR ' "$LOGS/bootstrap"
 start 1 peer-a host "$CODE" "$BOOTSTRAP" "$IP1"
-wait_for "$LOGS/peer-a" '^PeerUp peer=' 15
-mark 'peer A connects to bootstrap'
-echo 'PASS  peer A connects to bootstrap'; pass=$((pass+1))
-sleep 2
+wait_for "$LOGS/peer-a" '^DHT provider announcement completed$' 15
+mark 'peer A publishes through bootstrap'
+echo 'PASS  peer A publishes through bootstrap'; pass=$((pass+1))
 start 2 peer-b join "$CODE" "$BOOTSTRAP" "$IP2"
 wait_for "$LOGS/peer-a" '^LISTEN ' 8; wait_for "$LOGS/peer-b" '^LISTEN ' 8
 aid=$(awk '/^LISTEN / {print $4; exit}' "$LOGS/peer-a")
 bid=$(awk '/^LISTEN / {print $4; exit}' "$LOGS/peer-b")
-bootstrap_id=$(awk '/^LISTEN / {print $4; exit}' "$LOGS/bootstrap")
 mark 'peer B joins the same session'
 echo 'PASS  peer B joins the same session'; pass=$((pass+1))
-start 2 peer-c join 'different-session-71' "$BOOTSTRAP" "$IP2"
+WB_PROBE_SECONDS=8 start 2 peer-c join 'different-session-71' "$BOOTSTRAP" "$IP2"
 wait_for "$LOGS/peer-c" '^LISTEN ' 8
-wait_for "$LOGS/peer-c" "^PeerUp peer=$bootstrap_id$" 12
+wait_for "$LOGS/peer-c" '^DHT provider announcement completed$' 12
+wait_for "$LOGS/peer-c" '^DHT provider lookup completed$' 12
 check 'A and B discover each other through Kademlia provider lookup' bash -c 'deadline=$((SECONDS+35)); until grep -q "^PeerUp peer=$2$" "$1/peer-a" && grep -q "^PeerUp peer=$3$" "$1/peer-b"; do ((SECONDS < deadline)) || exit 1; sleep .1; done' _ "$LOGS" "$bid" "$aid"
 check 'A and B receive an envelope in both directions' bash -c 'deadline=$((SECONDS+5)); until grep -q "^Received peer=$2 " "$1/peer-a" && grep -q "^Received peer=$3 " "$1/peer-b"; do ((SECONDS < deadline)) || exit 1; sleep .1; done' _ "$LOGS" "$bid" "$aid"
 wait "$LAST_PID"
 grep -q '^FINISHED$' "$LOGS/peer-c"
-check 'peer C on a different code does not connect to A or B' bash -c '! grep -Eq "^PeerUp peer=($2|$3)$" "$1/peer-c"' _ "$LOGS" "$aid" "$bid"
+check 'peer C on a different code does not connect to A or B' bash -c '! grep -q "^PeerUp " "$1/peer-c" && ! grep -Eq "^PeerUp peer=$2$" "$1/peer-a" "$1/peer-b" && ! grep -q "^PeerUp " "$1/bootstrap"' _ "$LOGS" "$(awk '/^LISTEN / {print $4; exit}' "$LOGS/peer-c")"
 check 'session code is absent from all probe output and provider-key hex is present' bash -c '! grep -R -F "$2" "$1" >/dev/null && grep -Eq "^PROVIDER_KEY [0-9a-f]{64}$" "$1/peer-a" && grep -Eq "^PROVIDER_KEY [0-9a-f]{64}$" "$1/peer-b"' _ "$LOGS" "$CODE"
 finish 0

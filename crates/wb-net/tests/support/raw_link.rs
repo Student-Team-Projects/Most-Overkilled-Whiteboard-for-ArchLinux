@@ -26,7 +26,9 @@ impl RawPeer {
     }
     async fn start(remote: Option<SocketAddr>) -> Self {
         let key = libp2p::identity::Keypair::ed25519_from_bytes(IDENTITY_SEED).unwrap();
-        let endpoint = RawEndpoint::new(key, LOCAL_LISTEN, remote).await.unwrap();
+        let endpoint = RawEndpoint::new(key, LOCAL_LISTEN, remote, false)
+            .await
+            .unwrap();
         Self {
             addr: endpoint.addr,
             endpoint,

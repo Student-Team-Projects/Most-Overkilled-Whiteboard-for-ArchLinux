@@ -246,6 +246,7 @@ async fn peer_qualified_manual_join_is_registered_before_a_failed_first_dial() {
 
 fn found_provider(link: &mut Libp2pLink<Vec<u8>, Vec<u8>>, provider: PeerId) {
     let key = kad::RecordKey::new(&PROVIDER_KEY);
+    link.provider_key = Some(key.clone());
     let id = link.swarm.behaviour_mut().kad.get_providers(key.clone());
     link.swarm_event(SwarmEvent::Behaviour(BehaviourEvent::Kad(
         kad::Event::OutboundQueryProgressed {

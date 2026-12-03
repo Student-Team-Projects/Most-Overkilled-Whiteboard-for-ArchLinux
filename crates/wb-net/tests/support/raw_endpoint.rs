@@ -39,13 +39,14 @@ pub struct RawEndpoint {
 
 impl RawEndpoint {
     /// Binds QUIC and optionally dials a remote, using the supplied identity across reconnects.
-    /// Returns setup/listen/dial errors; handshake failures close the incoming channel.
+    /// `open_session` opens a board stream after transport connection; otherwise it only accepts
+    /// streams. Returns setup/listen/dial errors; handshake failures close the incoming channel.
     pub async fn new(
         key: identity::Keypair,
         listen: SocketAddr,
         remote: Option<SocketAddr>,
+        open_session: bool,
     ) -> Result<Self, Failure> {
-        let peer = key.public().to_peer_id();
         let noise = noise::Config::new(&key)?;
         let behaviour = Behaviour {
             identify: identify::Behaviour::new(identify::Config::new(
@@ -91,7 +92,7 @@ impl RawEndpoint {
                     event = swarm.select_next_some() => {
                         if let SwarmEvent::ConnectionEstablished { peer_id, .. } = event {
                             connected = Some(peer_id);
-                            if peer < peer_id {
+                            if open_session {
                                 let mut control = control.clone();
                                 let noise = noise.clone();
                                 let sender = sender.clone();
