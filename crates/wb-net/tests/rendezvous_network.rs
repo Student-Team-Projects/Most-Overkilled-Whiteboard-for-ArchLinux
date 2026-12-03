@@ -298,6 +298,17 @@ async fn manual_join_with_session_code_dials_the_supplied_address() {
 async fn three_swarms_discover_each_other_through_hashed_provider_records() {
     capture_logs();
     let traces = TraceCapture::install();
+    let span = tracing::info_span!(
+        "capture_fixture",
+        created = "span-created",
+        later = tracing::field::Empty
+    );
+    span.record("later", "span-updated");
+    tracing::info!(emitted = "event-emitted");
+    let text = traces.text();
+    for witness in ["span-created", "span-updated", "event-emitted"] {
+        assert!(text.contains(witness), "missing {witness}: {text}");
+    }
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let mut holder = Holder::new().await;
     let mut alice = holder.participant(Some(&code)).await;
