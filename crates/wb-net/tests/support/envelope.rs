@@ -4,10 +4,10 @@ use proptest::prelude::*;
 use wb_core::{Aabb, BoardId, EncodedPoints, Lamport, Op, OpId, PeerId, Rgba, Stroke, WorldPos};
 use wb_net::{BoardMsg, Body, Packet};
 
-use super::config::MAX_PAYLOAD;
+use super::config::{ALICE, MAX_PAYLOAD};
 
-/// A packet whose discovery and sync messages are plain bytes: the envelope never looks inside.
-pub type TestPacket = Packet<Vec<u8>, Vec<u8>>;
+/// A packet whose discovery messages are plain bytes: the envelope never looks inside.
+pub type TestPacket = Packet<Vec<u8>>;
 
 /// Builds a small valid datagram to corrupt one byte at a time.
 pub trait TestPacketExt {
@@ -53,12 +53,15 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![add, erase, add_page]
 }
 
-/// Encoded datagram of a sync message for `board`.
+/// Encoded datagram of an op for `board`.
 #[must_use]
 pub fn board_datagram(board: BoardId) -> Vec<u8> {
     let body = Body::Board {
         board,
-        msg: BoardMsg::Sync(vec![1, 2, 3]),
+        msg: BoardMsg::Op(Op::AddPage {
+            id: OpId::new(ALICE, 1),
+            count: 2,
+        }),
     };
     TestPacket::new(body).encode().unwrap_or_default()
 }
@@ -78,13 +81,10 @@ pub fn datagram() -> impl Strategy<Value = Vec<u8>> {
     prop_oneof![valid, garbage]
 }
 
-/// Any packet of every shape: discovery, a board op, or board sync traffic.
+/// Any packet of every shape: discovery, or a board op.
 pub fn packet() -> impl Strategy<Value = TestPacket> {
     let bytes = || prop::collection::vec(any::<u8>(), 0..=MAX_PAYLOAD);
-    let msg = prop_oneof![
-        op().prop_map(BoardMsg::Op),
-        bytes().prop_map(BoardMsg::Sync)
-    ];
+    let msg = op().prop_map(BoardMsg::Op);
     let board = (any::<[u8; 8]>(), msg).prop_map(|(id, msg)| Body::Board {
         board: BoardId(id),
         msg,

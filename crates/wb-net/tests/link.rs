@@ -1,11 +1,12 @@
 //! The adapter's message boundary over real localhost QUIC connections.
 
 use crate::support::config::{LINK_TIMEOUT, LOCAL_LISTEN, OTHER, OURS, OVERHEAD};
+use crate::support::envelope::board_datagram;
 use crate::support::link::{TestEnvelope, TestLink as Link, TestLinkPair};
 use crate::support::raw_link::{read_frame, write_frame};
 use wb_core::PeerId;
+use wb_net::Reason;
 use wb_net::config::{MAGIC, MAX_DATAGRAM, VERSION};
-use wb_net::{BoardMsg, Body, Packet, Reason};
 use wb_net::{LinkEvent, SendError};
 
 #[tokio::test]
@@ -67,12 +68,7 @@ async fn full_1200_byte_envelope_is_delivered_without_prefix_in_cap() {
 #[tokio::test]
 async fn malformed_envelopes_count_each_t26_reason_and_keep_stream_up() {
     let (mut a, mut b) = TestLinkPair::new().await.into_links();
-    let foreign = Packet::<Vec<u8>, Vec<u8>>::new(Body::Board {
-        board: OTHER,
-        msg: BoardMsg::Sync(vec![]),
-    })
-    .encode()
-    .unwrap();
+    let foreign = board_datagram(OTHER);
     let bad = [
         vec![],
         [MAGIC.as_slice(), &[VERSION + 1]].concat(),

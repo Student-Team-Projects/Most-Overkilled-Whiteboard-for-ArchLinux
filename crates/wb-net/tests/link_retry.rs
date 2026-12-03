@@ -77,7 +77,7 @@ fn reconnect_resets_backoff_and_live_peer_never_expires() {
 // R2 exception: provider events and injected retry time are private to the adapter.
 #[tokio::test]
 async fn discovered_provider_is_dialed_when_retry_is_due_after_first_dial_failure() {
-    let mut link = Libp2pLink::<Vec<u8>, Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
+    let mut link = Libp2pLink::<Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
         .await
         .unwrap();
     let provider = identity::Keypair::generate_ed25519().public().to_peer_id();
@@ -140,7 +140,7 @@ async fn discovered_provider_is_dialed_when_retry_is_due_after_first_dial_failur
     assert!(!link.peers.contains_key(&local));
 }
 
-fn pending_dials(link: &Libp2pLink<Vec<u8>, Vec<u8>>) -> u32 {
+fn pending_dials(link: &Libp2pLink<Vec<u8>>) -> u32 {
     link.swarm
         .network_info()
         .connection_counters()
@@ -150,7 +150,7 @@ fn pending_dials(link: &Libp2pLink<Vec<u8>, Vec<u8>>) -> u32 {
 // R2 exception: provider discovery and synchronous dial failure are private swarm events.
 #[tokio::test]
 async fn provider_retry_uses_addresses_learned_after_initial_no_addresses_failure() {
-    let mut link = Libp2pLink::<Vec<u8>, Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
+    let mut link = Libp2pLink::<Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
         .await
         .unwrap();
     let provider = identity::Keypair::generate_ed25519().public().to_peer_id();
@@ -191,7 +191,7 @@ async fn provider_retry_uses_addresses_learned_after_initial_no_addresses_failur
 // R2 exception: manual-join dial registration is private swarm behavior.
 #[tokio::test]
 async fn peer_qualified_manual_join_is_registered_before_a_failed_first_dial() {
-    let mut link = Libp2pLink::<Vec<u8>, Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
+    let mut link = Libp2pLink::<Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
         .await
         .unwrap();
     let peer = identity::Keypair::generate_ed25519().public().to_peer_id();
@@ -244,7 +244,7 @@ async fn peer_qualified_manual_join_is_registered_before_a_failed_first_dial() {
     );
 }
 
-fn found_provider(link: &mut Libp2pLink<Vec<u8>, Vec<u8>>, provider: PeerId) {
+fn found_provider(link: &mut Libp2pLink<Vec<u8>>, provider: PeerId) {
     let key = kad::RecordKey::new(&PROVIDER_KEY);
     link.provider_key = Some(key.clone());
     let id = link.swarm.behaviour_mut().kad.get_providers(key.clone());

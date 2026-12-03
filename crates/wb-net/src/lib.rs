@@ -1,6 +1,6 @@
 //! Networking protocol and transport seams for whiteboard peers.
 
-/// Which board ops each connected peer still has to be sent.
+/// Best-effort live broadcast and full-log catch-up for one board.
 pub mod board_sync;
 pub mod config;
 mod envelope;

@@ -47,7 +47,7 @@ proptest! {
             );
             let before = counts(&inbox);
 
-            let result: Result<Body<Vec<u8>, Vec<u8>>, Reject> = inbox.accept(datagram);
+            let result: Result<Body<Vec<u8>>, Reject> = inbox.accept(datagram);
             prop_assert_eq!(result.is_ok(), should_accept);
 
             let mut expected = before;
@@ -77,12 +77,13 @@ fn rejects_wrong_magic() {
 #[test]
 fn rejects_unknown_version_and_names_it() {
     let mut bytes = TestPacket::valid();
-    let got = VERSION + 1;
-    bytes[MAGIC.len()] = got;
-    assert_eq!(
-        TestPacket::decode(&bytes),
-        Err(Reject::UnknownVersion { got })
-    );
+    for got in [1, VERSION + 1] {
+        bytes[MAGIC.len()] = got;
+        assert_eq!(
+            TestPacket::decode(&bytes),
+            Err(Reject::UnknownVersion { got })
+        );
+    }
 }
 
 #[test]
@@ -101,6 +102,13 @@ fn rejects_body_that_is_not_exactly_one_body() {
             "{case}"
         );
     }
+}
+
+#[test]
+fn removed_sync_messages_are_undecodable_even_with_the_current_version() {
+    // Postcard: Body::Board = 1, eight board-id bytes, old BoardMsg::Sync = 1, empty Vec = 0.
+    let bytes = [MAGIC.as_slice(), &[VERSION, 1], &OURS.0, &[1, 0]].concat();
+    assert_eq!(TestPacket::decode(&bytes), Err(Reject::Undecodable));
 }
 
 #[test]

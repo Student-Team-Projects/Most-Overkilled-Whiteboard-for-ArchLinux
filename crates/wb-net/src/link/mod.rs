@@ -121,8 +121,8 @@ impl Peer {
 }
 /// Best-effort messages over one Noise-authenticated stream protocol on QUIC.
 ///
-/// The swarm and libp2p types are private. `D` and `S` are the envelope discovery and sync wire
-/// types used by `Inbox` to reject malformed or foreign-board envelopes before emitting
+/// The swarm and libp2p types are private. `D` is the envelope discovery wire
+/// type used by `Inbox` to reject malformed or foreign-board envelopes before emitting
 /// `Received`. Identity is ephemeral for each constructor call. No pending messages survive a
 /// lost stream. The future driver can implement its Link trait as a thin wrapper around
 /// `send` and `next_event`.
@@ -130,7 +130,7 @@ impl Peer {
 /// Construct and poll this adapter inside a Tokio runtime. Keep polling `next_event` to drive
 /// all networking, and call `tick` with monotonic elapsed milliseconds to drive reconnects,
 /// peer expiry and rejection logging. No tasks or net thread are spawned by this adapter.
-pub struct Libp2pLink<D, S> {
+pub struct Libp2pLink<D> {
     swarm: Swarm<Behaviour>,
     noise: noise::Config,
     incoming: libp2p_stream::IncomingStreams,
@@ -145,10 +145,10 @@ pub struct Libp2pLink<D, S> {
     now: Time,
     generation: u64,
     listen_addr: SocketAddr,
-    wire: PhantomData<fn() -> (D, S)>,
+    wire: PhantomData<fn() -> D>,
 }
 
-impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
+impl<D: DeserializeOwned> Libp2pLink<D> {
     /// Creates a fresh ephemeral identity and binds QUIC to `listen` (port zero is allowed).
     ///
     /// # Errors
@@ -691,7 +691,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 self.announce(notice.peer);
             }
             session::Event::Frame(bytes) => {
-                if self.inbox.accept::<D, S>(&bytes).is_ok() && session.announced {
+                if self.inbox.accept::<D>(&bytes).is_ok() && session.announced {
                     self.events
                         .push_back(LinkEvent::Received(PeerId::from_libp2p(notice.peer), bytes));
                 }

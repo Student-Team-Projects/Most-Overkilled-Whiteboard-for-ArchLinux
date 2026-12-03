@@ -33,10 +33,7 @@ pub trait InboxOperations {
     /// Why it was dropped: any `Packet::decode` reject, or `ForeignBoard` for a board message
     /// that is not for this board. Each drop adds one to its reason's count; the log line comes
     /// on a later `tick`.
-    fn accept<D: DeserializeOwned, S: DeserializeOwned>(
-        &mut self,
-        datagram: &[u8],
-    ) -> Result<Body<D, S>, Reject>;
+    fn accept<D: DeserializeOwned>(&mut self, datagram: &[u8]) -> Result<Body<D>, Reject>;
 
     /// Logs the drops due at `now`; the driver calls it from its loop, as it ticks the protocol.
     fn tick(&mut self, now: Time);
@@ -59,10 +56,7 @@ impl Inbox {
 }
 
 impl InboxOperations for Inbox {
-    fn accept<D: DeserializeOwned, S: DeserializeOwned>(
-        &mut self,
-        datagram: &[u8],
-    ) -> Result<Body<D, S>, Reject> {
+    fn accept<D: DeserializeOwned>(&mut self, datagram: &[u8]) -> Result<Body<D>, Reject> {
         let result = Packet::decode(datagram).and_then(|packet| match packet.body {
             Body::Board { board, .. } if board != self.board => {
                 Err(Reject::ForeignBoard { got: board })

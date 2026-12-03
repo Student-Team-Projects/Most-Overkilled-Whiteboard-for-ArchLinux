@@ -24,7 +24,7 @@ use config::{
 };
 
 type Failure = Box<dyn Error + Send + Sync>;
-type Link = Libp2pLink<Vec<u8>, Vec<u8>>;
+type Link = Libp2pLink<Vec<u8>>;
 static STARTED: OnceLock<Instant> = OnceLock::new();
 static LOGGER: ProbeLogger = ProbeLogger;
 
@@ -216,7 +216,7 @@ async fn rendezvous_probe(role: RendezvousRole) -> Result<(), Failure> {
             event = link.next_event() => match event {
                 LinkEvent::PeerUp(peer) => {
                     println!("PeerUp peer={}", peer.0);
-                    if role_name != "bootstrap" { let payload = Packet::<Vec<u8>, Vec<u8>>::new(Body::Discovery(vec![role_name.as_bytes()[0]; 24])).encode()?; link.send(peer, &payload)?; println!("SENT peer={} len={}", peer.0, payload.len()); }
+                    if role_name != "bootstrap" { let payload = Packet::<Vec<u8>>::new(Body::Discovery(vec![role_name.as_bytes()[0]; 24])).encode()?; link.send(peer, &payload)?; println!("SENT peer={} len={}", peer.0, payload.len()); }
                 }
                 LinkEvent::PeerDown(peer) => println!("PeerDown peer={}", peer.0),
                 LinkEvent::Received(peer, bytes) => println!("Received peer={} len={}", peer.0, bytes.len()),
@@ -388,8 +388,7 @@ fn send(link: &mut Link, peer: PeerId, label: &str, size: usize) -> Result<(), F
 
 fn valid_packet(size: usize) -> Result<Vec<u8>, Failure> {
     for payload_len in 0..=size {
-        if let Ok(bytes) =
-            Packet::<Vec<u8>, Vec<u8>>::new(Body::Discovery(vec![0; payload_len])).encode()
+        if let Ok(bytes) = Packet::<Vec<u8>>::new(Body::Discovery(vec![0; payload_len])).encode()
             && bytes.len() == size
         {
             return Ok(bytes);
@@ -452,7 +451,7 @@ async fn wait_raw_ready(stream: &mut raw_endpoint::Wire) -> Result<(), Failure> 
         }
         let mut ready = vec![0; RAW_READY_SIZE];
         stream.read_exact(&mut ready).await?;
-        Packet::<Vec<u8>, Vec<u8>>::decode(&ready)?;
+        Packet::<Vec<u8>>::decode(&ready)?;
         Ok::<_, Failure>(())
     })
     .await??;
