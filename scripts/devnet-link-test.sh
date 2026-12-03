@@ -25,9 +25,11 @@ cleanup() {
   for pid in "${PIDS[@]}"; do kill -KILL "$pid" 2>/dev/null || true; done
   # sudo's run wrapper can outlive its parent shell; stop namespace processes before teardown.
   if ((NETNS)); then
-    for i in 0 1 2 3; do
-      sudo ip netns pids "wb$i" | xargs -r sudo kill 2>/dev/null || true
-    done
+    if [[ -z ${WB_DEVNET_SUDO:-} ]]; then
+      for i in 0 1 2 3; do
+        sudo ip netns pids "wb$i" | xargs -r sudo kill 2>/dev/null || true
+      done
+    fi
     "$D" down >/dev/null 2>&1 || true
   fi
   wait 2>/dev/null || true
@@ -66,6 +68,16 @@ start() {
   fi
   LAST_PID=$!
   PIDS+=("$LAST_PID")
+}
+# Only the fixed eth0 state transition needs privilege in this scenario.
+set_link() {
+  if [[ -n ${WB_DEVNET_SUDO:-} ]]; then
+    local -a backend
+    read -r -a backend <<< "$WB_DEVNET_SUDO"
+    "${backend[@]}" link "wb$1" "$2"
+  else
+    sudo ip -n "wb$1" link set eth0 "$2"
+  fi
 }
 peer_up() { wait_for "$LOGS/$1" '^PeerUp ' 15; }
 received() { grep -Eq "^Received .*len=$2$" "$LOGS/$1"; }
@@ -135,7 +147,7 @@ command -v cargo >/dev/null
 check 'build probe' timeout 60 cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p wb-net --example link_probe
 ((fail == 0)) || exit 1
 if [[ "$MODE" == devnet ]]; then
-  sudo -v
+  if [[ -z ${WB_DEVNET_SUDO:-} ]]; then sudo -v; fi
   NETNS=1
   "$D" up 4
   REMOTE=10.77.0.11
@@ -190,8 +202,8 @@ peer_up cycle-dial
 peer_up forget-dial
 wait_for "$LOGS/cycle-listen" '^Received .*len=32$' 5
 if [[ "$MODE" == devnet ]]; then
-  sudo ip -n wb1 link set eth0 down
-  sudo ip -n wb3 link set eth0 down
+  set_link 1 down
+  set_link 3 down
 else
   # Stop reads first so the old-stream queue can be filled, then kill both listeners.
   kill -STOP "$CYCLE_LISTENER"
@@ -208,7 +220,7 @@ wait_for "$LOGS/forget-dial" '^PeerDown ' 20
 # Cover early exponential retry gaps before healing; a capped retry can then recover at ~61 s.
 sleep 34
 if [[ "$MODE" == devnet ]]; then
-  sudo ip -n wb1 link set eth0 up
+  set_link 1 up
 else
   start 1 cycle-restarted 75 listen "$BIND:$CYCLE_PORT" receive
   wait_for "$LOGS/cycle-restarted" '^LISTEN ' 5

@@ -129,6 +129,51 @@ fi
 
 command=$1
 shift
+# Opt-in root-owned backend; split argv without eval (no shell quoting in this variable).
+if [[ -n ${WB_DEVNET_SUDO:-} ]]; then
+  read -r -a backend <<< "$WB_DEVNET_SUDO"
+  case "$command" in
+    up|down) "${backend[@]}" "$command" "$@" ;;
+    run|chaos|partition|heal)
+      (($# >= 1)) && [[ $1 =~ ^([0-9]|[1-4][0-9])$ ]] || { echo 'index must be 0..49' >&2; exit 2; }
+      ns="wb$1"
+      shift
+      case "$command" in
+        run)
+          (($# >= 1)) || { usage >&2; exit 2; }
+          exec "${backend[@]}" exec "$ns" -- "$@"
+          ;;
+        partition|heal)
+          (($# == 0)) || { usage >&2; exit 2; }
+          profile=partition
+          [[ $command != heal ]] || profile=clear
+          "${backend[@]}" netem "$ns" "$profile"
+          ;;
+        chaos)
+          case "$*" in
+            clear) profile=clear ;;
+            'loss 100%') profile=partition ;;
+            'loss 20% delay 50ms') profile=loss-delay ;;
+            *) echo 'wrapper supports only clear, loss 100%, or loss 20% delay 50ms' >&2; exit 2 ;;
+          esac
+          "${backend[@]}" netem "$ns" "$profile"
+          ;;
+      esac
+      ;;
+    status)
+      (($# == 0)) || { usage >&2; exit 2; }
+      while read -r ns _; do
+        [[ $ns =~ ^wb([0-9]|[1-4][0-9])$ ]] || continue
+        qdisc=$("${backend[@]}" exec "$ns" -- /usr/bin/tc qdisc show dev eth0)
+        printf '%s 10.77.0.%s/24 %s\n' "$ns" "$(( ${ns#wb} + 10 ))" "$qdisc"
+      done < <(ip netns list)
+      ;;
+    help) usage ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  exit
+fi
+
 case "$command" in
   help) usage ;;
   up) (($# == 1)) || { usage >&2; exit 2; }; up "$1" ;;

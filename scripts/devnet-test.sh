@@ -27,12 +27,12 @@ check() {
 }
 
 command -v socat >/dev/null || { echo "socat is required: sudo pacman -S socat" >&2; exit 2; }
-sudo -v || exit 2
+if [[ -z ${WB_DEVNET_SUDO:-} ]]; then sudo -v || exit 2; fi
 
 check "syntax (bash -n)"               "bash -n '$D'"
 check "up 3"                           "'$D' up 3"
 check "up is idempotent (up 3 again)"  "'$D' up 3"
-check "wb0 pings wb2"                  "sudo ip netns exec wb0 ping -c1 -W1 10.77.0.12"
+check "wb0 pings wb2"                  "'$D' run 0 ping -c1 -W1 10.77.0.12"
 check "UDP subnet broadcast wb0 -> wb2" \
   "( '$D' run 2 timeout 3 socat -u UDP-RECV:47000 STDOUT > '$BCAST' & ); sleep 0.5; \
    echo hello | '$D' run 0 socat -u STDIN UDP-DATAGRAM:10.77.0.255:47000,broadcast; sleep 1; grep -q hello '$BCAST'"
@@ -42,15 +42,15 @@ check "UDP limited broadcast wb0 -> wb2" \
 check "UDP multicast destination is routable" \
   "echo hello | '$D' run 0 socat -u STDIN UDP-DATAGRAM:239.1.2.3:47002"
 check "run executes as you, not root"  "[ \"\$('$D' run 1 id -un)\" = \"\$(id -un)\" ]"
-check "partition 1 breaks ping"        "'$D' partition 1 && ! sudo ip netns exec wb0 ping -c1 -W1 10.77.0.11"
+check "partition 1 breaks ping"        "'$D' partition 1 && ! '$D' run 0 ping -c1 -W1 10.77.0.11"
 check "partition 1 blocks incoming UDP" \
   "rm -f '$BCAST'; ( '$D' run 1 timeout 3 socat -u UDP-RECV:47003 STDOUT > '$BCAST' & ); sleep 0.5; \
    echo hello | '$D' run 0 socat -u STDIN UDP-DATAGRAM:10.77.0.11:47003; sleep 1; ! grep -q hello '$BCAST'"
-check "heal 1 restores ping"           "'$D' heal 1 && sudo ip netns exec wb0 ping -c1 -W1 10.77.0.11"
+check "heal 1 restores ping"           "'$D' heal 1 && '$D' run 0 ping -c1 -W1 10.77.0.11"
 check "chaos 2 loss 20% delay 50ms"    "'$D' chaos 2 loss 20% delay 50ms && '$D' status | grep -q 'wb2.*netem'"
 check "down"                           "'$D' down"
 check "down is idempotent"             "'$D' down"
-check "nothing left: no wb* netns"     "! sudo ip netns list | grep -q '^wb'"
+check "nothing left: no wb* netns"     "! ip netns list | grep -q '^wb'"
 check "nothing left: no wb* links"     "! ip -o link | grep -qE ': wb(br0|v[0-9]+h)'"
 
 echo "---- $pass passed, $fail failed"

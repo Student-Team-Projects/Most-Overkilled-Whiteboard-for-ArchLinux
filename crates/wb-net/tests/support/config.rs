@@ -8,6 +8,8 @@ pub const BOARD: BoardId = BoardId([1; 8]);
 pub const POLL: std::time::Duration = std::time::Duration::from_millis(100);
 /// Default manual probe runtime in seconds.
 pub const DEFAULT_SECONDS: u64 = 12;
+/// Maximum runtime of the manual rendezvous probe in seconds.
+pub const RENDEZVOUS_SECONDS: u64 = 60;
 /// Delay before sending a valid follow-up after a malformed frame.
 pub const FOLLOWUP_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 /// Valid payload size following a malformed manual probe frame.
