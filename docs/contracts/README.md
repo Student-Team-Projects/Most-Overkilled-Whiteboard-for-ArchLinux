@@ -1,15 +1,19 @@
-# Seam contracts
+# Contracts
 
-One file per seam: the effect every implementation must have. Written and agreed **before** any impl.
+Behaviour guarantees for seams and concrete components, agreed **before** implementation.
 Seam list and layers → `docs/architecture.md` · decisions → `docs/adr/`.
-Write each contract in prose; the trait in code is the signature, documented per `RULES.md` R1.
+Write effects in prose; signatures live in code, documented per `RULES.md` R1.
 
 ## Rules
 
 - The contract states the **weakest** guarantee all planned impls keep (layer 0 *and* the fast one).
   Code above the seam may rely only on what is written here.
-- Every clause maps to a test in the seam's shared **conformance suite**; each impl runs it.
+- Every clause maps to a conformance test. Concrete components keep direct suites; extract a trait
+  and share the suite when a second impl exists (ADR 0038).
 - Changing a contract = an ADR line, called out in the PR; approving the PR is agreeing (`docs/team.md`).
+
+`LocalBoard`, `Controller`, and `InboxOperations` also use their existing concrete implementations
+until a second exists (ADR 0038); they add no seam traits.
 
 ## Shared types (`wb-core`)
 
@@ -57,17 +61,18 @@ Coordinate rule: every coordinate computation is `i64`; `i32` exists only as dec
 
 ## Status
 
-| Seam | File | Status |
+| Component | File | Status |
 |---|---|---|
 | `Board` | `board.md` | agreed |
 | `StrokeCodec` | `stroke-codec.md` | agreed |
 | `SpatialIndex` | `spatial-index.md` | agreed |
-| `Camera` (type) | `camera.md` | agreed |
-| `StrokeRenderer` | `stroke-renderer.md` | agreed |
-| `StrokeCache` | `stroke-cache.md` | agreed |
-| `Link` | `link.md` | accepted · ADR 0032 |
+| Camera (concrete `AffineCamera`) | `camera.md` | accepted · ADR 0038 |
+| StrokeRenderer (concrete `Naive`) | `stroke-renderer.md` | accepted · ADR 0038 |
+| StrokeCache (concrete `DecodeAll`) | `stroke-cache.md` | accepted · ADR 0038 |
+| `Link` | `link.md` | accepted · ADR 0032, 0036, 0037 |
 | `Discovery` | `discovery.md` | accepted · ADR 0032 |
-| `Broadcast` | `broadcast.md` | agreed |
+| Broadcast (part of `BoardSync`) | `broadcast.md` | accepted · ADR 0035 |
 | `BoardSync` (protocol owner) | `board-sync.md` | accepted · ADR 0035 |
 
-Network contract accepted in ADR 0032 (2026-11-16); other contracts retain their recorded status. Later contract changes go through an ADR line and a PR; approving the PR is agreement to that change.
+Statuses include the amendments above. Contract changes go through an ADR line and a PR;
+approving the PR is agreement to that change.

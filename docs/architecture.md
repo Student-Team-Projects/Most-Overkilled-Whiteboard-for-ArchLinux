@@ -27,8 +27,7 @@ flowchart LR
     sc0["StrokeCache: DecodeAll · M0"] -->|M4| sc1["ChunkWorkingSet"]
     sr0["StrokeRenderer: Naive · M0"] -->|M4| sr1["ChunkMesh → ChunkTexture"]
     cd0["StrokeCodec: Raw · M0"] -->|M4| cd1["Packed"]
-    cam0["Camera: AffineCamera · M0"] --> cam1["page stack · M0"]
-    cam0 -->|M1| cam2["infinite canvas"]
+    cam["Camera: concrete AffineCamera until second impl"]
 ```
 
 `Link` sends protocol messages up to 1200 B. Its stream uses a u16 big-endian length prefix outside
@@ -77,17 +76,18 @@ direct, manual, and LAN paths (ADR 0037).
 | `wb-net` | sans-IO protocol, `Link` and libp2p adapter, discovery, `BoardSync`, deterministic `Sim`, `wb-sim` | core, libp2p |
 | `wb-app` | GUI, tools, threads, save/load, join flow, rendering, PDF export | core, net, eframe/egui |
 
-Local performance seams and their oracle/fast implementations remain listed in `docs/contracts/`.
+Contracts live in `docs/contracts/`. Camera, cache, renderer, `LocalBoard`, `Controller`, and
+`InboxOperations` use concrete types until a second implementation exists (ADR 0038).
 Rule: `wb-core` knows nothing about IO, egui or sockets; sockets and threads live only in `wb-net` drivers and `wb-app`.
 
-## Seams
+## Seams and concrete components
 
-| Seam | Layer 0 (simple) | Later layer (fast) |
+| Component | Layer 0 (simple) | Later layer (fast) |
 |---|---|---|
 | `SpatialIndex` | `Vec` + linear scan | quadtree |
-| `StrokeRenderer` | egui painter, every visible stroke, every frame | cached chunk meshes → chunk textures (wgpu) |
-| `StrokeCache` | `DecodeAll`: unpack once on arrival, keep all | `ChunkWorkingSet`: resident chunks + margin, byte budget |
-| `Camera` | `AffineCamera`: affine matrix (pan + zoom) from day 1 | page stack (`PageStackController`, M0); infinite canvas (M1, ADR 0029) |
+| StrokeRenderer (concrete) | egui painter, every visible stroke, every frame | cached chunk meshes → chunk textures (wgpu) |
+| StrokeCache (concrete) | `DecodeAll`: unpack once on arrival, keep all | `ChunkWorkingSet`: resident chunks + margin, byte budget |
+| Camera (concrete) | `AffineCamera`: affine matrix (pan + zoom) | extract trait when another camera exists (ADR 0038) |
 | `StrokeCodec` | origin + plain `i32` offsets via postcard | point reduction → delta → bit packing |
 | `Link` | libp2p adapter · `Sim` (seeded loss/duplication/reordering/partitions) | — |
 | `Discovery` | Kademlia rendezvous; manual join | LAN / virtual network (M4) |

@@ -8,7 +8,7 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | **Bootstrap node** | a known libp2p peer that helps a node join the Kademlia network |
 | **Camera** | affine matrix world ↔ screen (pan + zoom) |
 | **Chunk** | fixed-size world tile; unit of render caching |
-| **Contract** | the effect every impl of a seam must have; `docs/contracts/` |
+| **Contract** | the behaviour a component guarantees; `docs/contracts/` |
 | **Gossip** | broadcast by forwarding to a few random peers instead of all |
 | **Kosher** | code meeting every rule in `RULES.md` |
 | **Lamport timestamp** | logical clock on each stroke: max seen + 1; with `PeerId` gives draw order |
