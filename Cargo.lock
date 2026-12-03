@@ -5703,6 +5703,8 @@ dependencies = [
  "eframe",
  "egui",
  "proptest",
+ "thiserror 2.0.21",
+ "tokio",
  "wb-core",
  "wb-net",
 ]
