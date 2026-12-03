@@ -4,13 +4,11 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 
 | Term | Meaning |
 |---|---|
-| **AutoNAT** | libp2p protocol that estimates whether a peer is reachable from the public internet |
 | **Board** | one shared whiteboard, identified by `BoardId`; its state = strokes + tombstones |
 | **Bootstrap node** | a known libp2p peer that helps a node join the Kademlia network |
 | **Camera** | affine matrix world ↔ screen (pan + zoom) |
 | **Chunk** | fixed-size world tile; unit of render caching |
 | **Contract** | the effect every impl of a seam must have; `docs/contracts/` |
-| **DCUtR** | libp2p protocol that coordinates a direct connection attempt between peers already connected through a relay |
 | **Gossip** | broadcast by forwarding to a few random peers instead of all |
 | **Kosher** | code meeting every rule in `RULES.md` |
 | **Lamport timestamp** | logical clock on each stroke: max seen + 1; with `PeerId` gives draw order |
@@ -24,7 +22,6 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | **PeerDown** | Link event that reports a peer is no longer considered connected |
 | **PeerUp** | Link event that reports a peer is considered connected |
 | **Printable area** | a page minus a 14 pt margin; the pen draws only inside it (ADR 0027) |
-| **Relay** | a peer connection path forwarded by libp2p Circuit Relay v2 |
 | **Rendezvous** | Kademlia provider lookup under `SHA-256("wb-rendezvous-v1" || session_code)` (ADR 0032) |
 | **Seam** | a trait with a simple oracle impl and a later fast impl |
 | **Session** | a board currently live on the network (≥ 1 peer has it open) |

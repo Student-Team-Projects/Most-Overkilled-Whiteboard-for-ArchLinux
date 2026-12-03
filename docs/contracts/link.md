@@ -50,7 +50,7 @@ protocol drivers and `Sim`; protocol logic never touches the libp2p swarm.
 | 5 | Two codes share one bootstrap: no cross-code session, `PeerUp`, or board traffic, even if the bootstrap supports the board protocol |
 | 5 | Same-code provider and explicit manual endpoint each establish a session; a provider already connected for DHT traffic still qualifies |
 | 5 | Reject unsolicited inbound sessions from unrelated peers; reconnect keeps the same eligibility restriction |
-| Integration | Devnet (ADR 0017): direct, DCUtR, and relay paths |
+| Integration | Devnet (ADR 0017, amended by ADR 0037): direct, manual, and LAN connectivity |
 
 ## Thread boundary
 

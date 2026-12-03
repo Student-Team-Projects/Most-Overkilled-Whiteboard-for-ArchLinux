@@ -34,19 +34,17 @@ protocol state; adapter lifecycle is surfaced through `Link`.
 
 - A synchronized peer view or a bound on discovery time.
 - Session-code authorization: anyone with the code can join.
-- Relay availability without the configured homelab node.
+- Reachability through NATs or relay fallback (deferred, ADR 0037).
 
 ## Impls
 
 | Layer | Impl |
 |---|---|
-| M1 | libp2p AutoNAT, Kademlia, Circuit Relay v2, DCUtR |
+| M1 | public Kademlia rendezvous and direct/manual join |
 | M4 | LAN / virtual network discovery |
 
-## Connection order
+## Connection
 
-Direct dial; when a relay is configured, reserve it immediately without waiting for AutoNAT, then
-attempt DCUtR upgrade; stay on relay if DCUtR fails (ADR 0034). The devnet proof distinguishes
-direct from `/p2p-circuit` using a private LinkPath debug/test signal, not a `wb-core` API.
-Configuration includes the homelab node and public Amino bootstrap nodes.
-Without the homelab, Amino DHT and manual join remain available, but relay does not.
+Dial discovered or manual endpoints directly. Public Amino bootstrap remains available with no
+custom config; custom bootstrap addresses come only from the user's TOML or devnet config.
+Relay, AutoNAT, and DCUtR are deferred (ADR 0037).

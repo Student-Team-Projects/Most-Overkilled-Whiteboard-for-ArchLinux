@@ -20,7 +20,7 @@ flowchart TD
 ```mermaid
 flowchart LR
     link["Link: libp2p adapter + Sim · M1"]
-    disc["Discovery: AutoNAT · Kademlia · Circuit Relay v2 · DCUtR"]
+    disc["Discovery: Kademlia by code · manual join"]
     sync["BoardSync: best-effort broadcast + full log on join / reconnect"] -->|later| gossip["Gossip"]
     link --> disc
     si0["SpatialIndex: LinearIndex · M0"] -->|M4| si1["QuadTree"]
@@ -36,12 +36,10 @@ the cap; the envelope is the capped unit. Oversize length resets that stream; a 
 within the cap is counted and dropped while the stream stays open. `PeerId(u64)` is the first eight
 bytes, big-endian, of SHA-256(libp2p `PeerId` bytes) for this run.
 
-Connect order: direct dial; if a relay is configured, reserve Circuit Relay v2 immediately, without
-waiting for AutoNAT; attempt DCUtR; remain on relay if that attempt fails. Homelab bootstrap/relay addresses live only in a user TOML config file in the user config
-directory (for example, `bootstrap = ["<multiaddr>"]`); they are never committed to the repo. The
-devnet supplies its own config file. With no user config file, Amino bootstrap and manual join
-remain available, but relay does not. Manual join accepts `join <code> [ip:port | multiaddr]`; `ip:port` maps to
-`/ip4/<ip>/udp/<port>/quic-v1`.
+Dial directly using public-DHT providers or a manual address. Custom bootstrap addresses live
+only in a user TOML config; devnet supplies its own. Without custom config, Amino bootstrap and
+manual join remain available. Manual join accepts `join <code> [ip:port | multiaddr]`;
+`ip:port` maps to `/ip4/<ip>/udp/<port>/quic-v1`. Relay, AutoNAT, and DCUtR are deferred (ADR 0037).
 
 Only same-code DHT providers and explicit manual endpoints qualify for board-protocol sessions
 (ADR 0036). Bootstrap/routing peers alone receive no board traffic; `ForeignBoard` filtering is
@@ -69,7 +67,7 @@ a bounded outbox and are retried until the net thread accepts them (ADR 0033). T
 Tokio owns the swarm and drives timers and `RejectLog::tick`. It supplies `now` to the core; the
 core never awaits. The GUI remains on its own thread. Simulation exercises the same protocol
 deterministically; the real adapter is integrated in the ADR 0017 devnet for
-direct, DCUtR, and relay paths.
+direct, manual, and LAN paths (ADR 0037).
 
 ## Crates
 
@@ -92,7 +90,7 @@ Rule: `wb-core` knows nothing about IO, egui or sockets; sockets and threads liv
 | `Camera` | `AffineCamera`: affine matrix (pan + zoom) from day 1 | page stack (`PageStackController`, M0); infinite canvas (M1, ADR 0029) |
 | `StrokeCodec` | origin + plain `i32` offsets via postcard | point reduction → delta → bit packing |
 | `Link` | libp2p adapter · `Sim` (seeded loss/duplication/reordering/partitions) | — |
-| `Discovery` | AutoNAT, Kademlia rendezvous, Circuit Relay v2, DCUtR; manual join | LAN / virtual network (M4) |
+| `Discovery` | Kademlia rendezvous; manual join | LAN / virtual network (M4) |
 | Broadcast (part of `BoardSync`) | send to connected session peers | gossip (fanout k) |
 | `BoardSync` (concrete protocol owner) | best-effort broadcast; full op log on join and reconnect | — |
 
