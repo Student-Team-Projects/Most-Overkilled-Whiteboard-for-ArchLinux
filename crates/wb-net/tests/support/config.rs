@@ -151,3 +151,25 @@ pub const BOOTSTRAP_RETRY_OBSERVATION: std::time::Duration = std::time::Duration
 pub const RAW_STREAM_CAPACITY: usize = 1;
 /// Pending raw-peer disconnect commands.
 pub const RAW_COMMAND_CAPACITY: usize = 1;
+
+/// A Wi-Fi interface address on a home LAN.
+pub const WIFI: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 83, 209));
+/// A Docker bridge address, also up on the machine.
+pub const DOCKER: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(172, 17, 0, 1));
+/// The loopback address.
+pub const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+/// A link-local address, given when DHCP fails.
+pub const LINK_LOCAL: std::net::IpAddr =
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(169, 254, 3, 4));
+/// A unique local IPv6 address.
+pub const IPV6: std::net::IpAddr =
+    std::net::IpAddr::V6(std::net::Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1));
+
+/// The peer whose board sync is under test.
+pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
+/// A remote peer.
+pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
+/// Another remote peer.
+pub const CAROL: wb_core::PeerId = wb_core::PeerId(3);
+/// Packets a test send queue takes before it reports full.
+pub const SEND_QUEUE: usize = 4;

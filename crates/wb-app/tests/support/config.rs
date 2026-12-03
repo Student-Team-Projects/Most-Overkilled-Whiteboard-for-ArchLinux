@@ -98,3 +98,16 @@ pub const JOIN_IPV4: &str = "10.0.0.7:4000";
 pub const JOIN_IPV4_AS_MULTIADDR: &str = "/ip4/10.0.0.7/udp/4000/quic-v1";
 /// A manual join address given as a QUIC multiaddr.
 pub const JOIN_MULTIADDR: &str = "/ip6/::1/udp/4001/quic-v1";
+
+/// The peer whose sync is under test.
+pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
+/// A remote peer.
+pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
+/// Session code of the localhost sync tests.
+pub const SYNC_CODE: &str = "test-sync-code";
+/// Longest wait for a QUIC connection and an op to cross it on localhost.
+pub const NET_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+/// Pause between polls of a net thread's events.
+pub const NET_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+/// Limit of the queues under test: room for a few items.
+pub const QUEUE_LIMIT: usize = 8;

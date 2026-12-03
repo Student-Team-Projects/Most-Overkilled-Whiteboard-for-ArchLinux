@@ -1,10 +1,14 @@
 //! Networking protocol and transport seams for whiteboard peers.
 
+/// Which board ops each connected peer still has to be sent.
+pub mod board_sync;
 pub mod config;
 mod envelope;
 mod inbox;
 /// Parsing and normalization for manual session joins.
 pub mod join;
+/// This machine's address on the local network.
+pub mod lan;
 mod reject_log;
 /// Session codes and deterministic rendezvous provider keys.
 pub mod rendezvous;

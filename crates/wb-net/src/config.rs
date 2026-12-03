@@ -31,3 +31,10 @@ pub const LINK_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::fro
 
 /// Domain prefix mixed into rendezvous provider-key hashes.
 pub(crate) const PROVIDER_KEY_DOMAIN: &[u8] = b"wb-rendezvous-v1";
+
+/// An address in TEST-NET-1 (RFC 5737), never routed to a real host. A UDP socket connected to it
+/// shows which local address the machine would send from; no packet leaves.
+pub const ROUTE_PROBE: std::net::SocketAddr = std::net::SocketAddr::new(
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)),
+    9,
+);

@@ -147,7 +147,7 @@ impl Controller for PageStackController {
                     let reach = model
                         .camera
                         .screen_length_to_world(ERASER_RADIUS_ON_SCREEN_PX);
-                    model.board.erase_touched(centre, reach);
+                    model.erase_touched(centre, reach);
                 }
             }
         }

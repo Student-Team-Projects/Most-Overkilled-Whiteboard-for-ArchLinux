@@ -7,12 +7,27 @@ pub struct PeerId(
     pub u64,
 );
 
-/// Board identifier containing eight random bytes.
+/// Board identifier: eight bytes, random for a board of its own, taken from a hash every peer
+/// agrees on for a board shared over the network (`BoardId::from_digest`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BoardId(
     /// Identifier bytes.
     pub [u8; 8],
 );
+
+impl BoardId {
+    /// The id of a board its peers name by a 32-byte hash they all compute alike: the hash's
+    /// first eight bytes.
+    ///
+    /// See also ADR 0016 (amended).
+    #[must_use]
+    pub const fn from_digest(digest: &[u8; 32]) -> Self {
+        match digest.first_chunk() {
+            Some(head) => Self(*head),
+            None => Self([0; 8]),
+        }
+    }
+}
 
 /// Logical timestamp used for draw order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

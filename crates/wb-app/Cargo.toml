@@ -19,6 +19,8 @@ egui = { workspace = true }
 tokio = { workspace = true }
 thiserror = { workspace = true }
 getrandom = { workspace = true }
+log = { workspace = true }
+tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 proptest.workspace = true

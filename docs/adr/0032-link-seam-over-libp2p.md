@@ -30,7 +30,8 @@ and the private devnet path signal are specified there.
      `SHA-256("wb-rendezvous-v1" || session_code)`. Never publish or log the code. The code is
      needed to find and address the right board; it is not admission control. Admission checking is
      deferred, so anyone who knows the code can join. DHT observers see only the hash and peer
-     addresses.
+     addresses. *Amended 2026-12-03 (#146):* the board's `BoardId` is the first eight bytes of
+     this key, so every peer with the code is on the same board (ADR 0016, amended).
   8. **Manual join:** `join <code> [ip:port | multiaddr]`. Translate `ip:port` to
      `/ip4/<ip>/udp/<port>/quic-v1`. The code remains required to find and address the intended
      board. `ForeignBoard` drops and counts envelopes for another board; admission by code is

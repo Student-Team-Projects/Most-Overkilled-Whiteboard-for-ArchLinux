@@ -1,3 +1,4 @@
+use wb_core::BoardId;
 use wb_net::LinkEvent;
 use wb_net::join::{JoinCommand, JoinError};
 use wb_net::rendezvous::{ProviderKey, SessionCode};
@@ -73,6 +74,18 @@ fn provider_key_matches_a_second_named_sha256_vector() {
             0x3b, 0x1e, 0x9d, 0xda,
         ]
     );
+}
+
+#[test]
+fn board_id_is_the_first_eight_bytes_of_the_provider_key() {
+    // The first eight bytes of the `abc` vector above.
+    let abc = SessionCode::new("abc").expect("test code is valid");
+    assert_eq!(
+        abc.board_id(),
+        BoardId([0xd7, 0x07, 0x66, 0x35, 0xb7, 0xf3, 0x18, 0xed])
+    );
+    let other = SessionCode::new("room-42").expect("test code is valid");
+    assert_ne!(abc.board_id(), other.board_id());
 }
 
 #[test]

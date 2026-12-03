@@ -17,6 +17,7 @@ libp2p.workspace = true
 libp2p-stream.workspace = true
 futures.workspace = true
 sha2.workspace = true
+if-addrs.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
