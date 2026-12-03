@@ -103,7 +103,6 @@ struct Peer {
     addresses: Vec<Multiaddr>,
     retry: Retry,
     identified: bool,
-    supports_link: bool,
     session: Option<Session>,
 }
 impl Peer {
@@ -112,7 +111,6 @@ impl Peer {
             addresses: Vec::new(),
             retry: Retry::new(),
             identified: false,
-            supports_link: false,
             session: None,
         }
     }
@@ -296,17 +294,8 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
     /// # Errors
     /// Returns `Dial` if the local swarm cannot start the attempt. Remote failure is asynchronous.
     pub fn connect(&mut self, remote: SocketAddr) -> Result<(), LinkError> {
-        self.dial(Multiaddr::from_socket(remote).into())
+        dial(&mut self.swarm, Multiaddr::from_socket(remote).into())
             .map_err(|e| LinkError::Dial(e.to_string()))
-    }
-
-    // Explicit joins and due retries may dial; background behaviours must respect backoff.
-    fn dial(&mut self, dial: DialOpts) -> Result<(), libp2p::swarm::DialError> {
-        self.swarm
-            .behaviour_mut()
-            .dial_gate
-            .allow_dial(dial.connection_id());
-        self.swarm.dial(dial)
     }
 
     /// Announces this peer and searches the DHT for peers using the session code.
@@ -325,7 +314,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         code: &SessionCode,
         address: Option<&JoinAddress>,
     ) -> Result<(), LinkError> {
-        let key = kad::RecordKey::from_provider_key(&ProviderKey::derive(code));
+        let key = kad::RecordKey::new(ProviderKey::derive(code).as_bytes());
         if self.swarm.external_addresses().next().is_some() {
             self.swarm
                 .behaviour_mut()
@@ -354,7 +343,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
             } else {
                 None
             };
-            if let Err(error) = self.dial(address.into()) {
+            if let Err(error) = dial(&mut self.swarm, address.into()) {
                 if let Some(peer) = manual_peer
                     && !matches!(&error, libp2p::swarm::DialError::DialPeerConditionFalse(_))
                 {
@@ -425,11 +414,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                     .addresses(peer.addresses.clone())
                     .extend_addresses_through_behaviour()
                     .build();
-                self.swarm
-                    .behaviour_mut()
-                    .dial_gate
-                    .allow_dial(dial.connection_id());
-                let _ = self.swarm.dial(dial);
+                let _ = self::dial(&mut self.swarm, dial);
             }
         }
     }
@@ -509,7 +494,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                     return;
                 }
                 peer.identified = true;
-                peer.supports_link = info
+                let supports_link = info
                     .protocols
                     .iter()
                     .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL));
@@ -520,7 +505,7 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 }
                 // A deterministic opener avoids competing streams, but the transport may
                 // be a Kademlia-only bootstrap that never registered the board protocol.
-                if peer.supports_link && self.swarm.local_peer_id() < &id {
+                if supports_link && self.swarm.local_peer_id() < &id {
                     self.start_session(id, None);
                 }
                 self.announce(id);
@@ -648,10 +633,18 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                 }
             }
             peer.identified = false;
-            peer.supports_link = false;
             peer.retry.down(self.now);
         }
     }
+}
+
+// Explicit joins and due retries may dial; background behaviours must respect backoff.
+fn dial(swarm: &mut Swarm<Behaviour>, dial: DialOpts) -> Result<(), libp2p::swarm::DialError> {
+    swarm
+        .behaviour_mut()
+        .dial_gate
+        .allow_dial(dial.connection_id());
+    swarm.dial(dial)
 }
 
 // Private extension constructors keep backend-specific conversions out of wb-core's public API.
@@ -687,16 +680,6 @@ fn parse_bootstrap(value: &str) -> Result<(LibPeer, Multiaddr), LinkError> {
         return Err(LinkError::Bootstrap(value.to_owned()));
     };
     Ok((peer, address))
-}
-
-trait FromProviderKey {
-    fn from_provider_key(key: &ProviderKey) -> Self;
-}
-
-impl FromProviderKey for kad::RecordKey {
-    fn from_provider_key(key: &ProviderKey) -> Self {
-        Self::new(key.as_bytes())
-    }
 }
 
 trait FromQuicAddress: Sized {

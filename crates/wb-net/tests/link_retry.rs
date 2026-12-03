@@ -7,7 +7,7 @@ use libp2p::{
     swarm::{NetworkBehaviour, SwarmEvent},
 };
 
-use super::{BehaviourEvent, FromProviderKey, Libp2pLink, retry::Retry};
+use super::{BehaviourEvent, Libp2pLink, retry::Retry};
 use wb_core::Time;
 
 const BOARD: wb_core::BoardId = wb_core::BoardId([1; 8]);
@@ -72,15 +72,6 @@ fn reconnect_resets_backoff_and_live_peer_never_expires() {
     assert!(!retry.due(BEFORE_RESET));
     assert!(retry.due(RESET_FIRST));
     assert!(!retry.expired(DOWN));
-}
-
-// R2 private-item exception: verifies the adapter submits the public provider-key bytes unchanged.
-#[test]
-fn kademlia_record_key_is_the_rendezvous_provider_hash() {
-    let code = crate::rendezvous::SessionCode::new("abc").unwrap();
-    let provider = crate::rendezvous::ProviderKey::derive(&code);
-    let record_key = kad::RecordKey::from_provider_key(&provider);
-    assert_eq!(record_key.as_ref(), provider.as_bytes());
 }
 
 // R2 exception: provider events and injected retry time are private to the adapter.
