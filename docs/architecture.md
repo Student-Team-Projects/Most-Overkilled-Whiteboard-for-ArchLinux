@@ -21,8 +21,7 @@ flowchart TD
 flowchart LR
     link["Link: libp2p adapter + Sim · M1"]
     disc["Discovery: AutoNAT · Kademlia · Circuit Relay v2 · DCUtR"]
-    bc["Broadcast: SendToAll · M1"] -->|later| gossip["Gossip"]
-    ae["AntiEntropy: FullSet · M2"] -->|later| vv["VersionVector"]
+    sync["BoardSync: best-effort broadcast + full log on join / reconnect"] -->|later| gossip["Gossip"]
     link --> disc
     si0["SpatialIndex: LinearIndex · M0"] -->|M4| si1["QuadTree"]
     sc0["StrokeCache: DecodeAll · M0"] -->|M4| sc1["ChunkWorkingSet"]
@@ -51,7 +50,7 @@ flowchart LR
     subgraph process["wb-app"]
         ui["GUI thread"] <-->|"channels"| netthread["net thread · Tokio current_thread"]
         netthread --> swarm["libp2p swarm"]
-        netthread --> core["sans-IO protocol: Discovery · Broadcast · AntiEntropy"]
+        netthread --> core["sans-IO protocol: Discovery · BoardSync"]
         swarm -->|"PeerUp / PeerDown and messages"| core
     end
     sim["wb-sim"] --> simcore["same sans-IO protocol"]
@@ -61,10 +60,11 @@ flowchart LR
 GUI and net thread use bounded `tokio::sync::mpsc` channels in both directions. The UI uses
 `try_send` and never blocks; board operations the channel cannot accept because it is full wait in
 a bounded outbox and are retried until the net thread accepts them (ADR 0033). The UI calls
-`try_recv` each frame. Net events wake the UI with egui `request_repaint`. Tokio owns the swarm and drives timers,
-`AntiEntropy` cadence, and `RejectLog::tick`. It supplies
-`now` to the core; the core never awaits. The GUI remains on its own thread. Simulation exercises
-the same protocol deterministically; the real adapter is integrated in the ADR 0017 devnet for
+`try_recv` each frame. Net events wake the UI with egui `request_repaint`.
+
+Tokio owns the swarm and drives timers and `RejectLog::tick`. It supplies `now` to the core; the
+core never awaits. The GUI remains on its own thread. Simulation exercises the same protocol
+deterministically; the real adapter is integrated in the ADR 0017 devnet for
 direct, DCUtR, and relay paths.
 
 ## Crates
@@ -72,7 +72,7 @@ direct, DCUtR, and relay paths.
 | Crate | Contents | Depends on |
 |---|---|---|
 | `wb-core` | geometry, board state, ops, pages, codec and spatial index seams | serde, postcard, thiserror, xxhash-rust |
-| `wb-net` | sans-IO protocol, `Link` and libp2p adapter, discovery, broadcast, anti-entropy, deterministic `Sim`, `wb-sim` | core, libp2p |
+| `wb-net` | sans-IO protocol, `Link` and libp2p adapter, discovery, `BoardSync`, deterministic `Sim`, `wb-sim` | core, libp2p |
 | `wb-app` | GUI, tools, threads, save/load, join flow, rendering, PDF export | core, net, eframe/egui |
 
 Local performance seams and their oracle/fast implementations remain listed in `docs/contracts/`.
@@ -89,8 +89,8 @@ Rule: `wb-core` knows nothing about IO, egui or sockets; sockets and threads liv
 | `StrokeCodec` | origin + plain `i32` offsets via postcard | point reduction → delta → bit packing |
 | `Link` | libp2p adapter · `Sim` (seeded loss/duplication/reordering/partitions) | — |
 | `Discovery` | AutoNAT, Kademlia rendezvous, Circuit Relay v2, DCUtR; manual join | LAN / virtual network (M4) |
-| `Broadcast` | send to every known peer | gossip (fanout k) |
-| `AntiEntropy` | exchange full id sets | compact digests (version vectors / hashes) |
+| Broadcast (part of `BoardSync`) | send to connected session peers | gossip (fanout k) |
+| `BoardSync` (concrete protocol owner) | best-effort broadcast; full op log on join and reconnect | — |
 
 ## Runtime (ADR 0004)
 
@@ -104,7 +104,7 @@ deterministic sim module are two drivers of the same code.
    encoded in memory). For each piece: compute its bounding box → `Board::stamp` reserves the `OpId`
    (ADR 0009) and Lamport timestamp (ADR 0008) → `Op::add` → `Board::apply` → insert into the
    spatial index → broadcast.
-3. Anti-entropy heals anything broadcast lost (ADR 0003).
+3. `BoardSync` retains every op; join and reconnect resend the full log (ADR 0035). Loss can persist until then.
 4. Remote op → net → main → `Board::apply` → index + invalidate the affected area.
 5. Drawing and erasing read unpacked points only through `StrokeCache` (ADR 0018).
 

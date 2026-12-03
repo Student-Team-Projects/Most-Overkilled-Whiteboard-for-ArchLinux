@@ -4,7 +4,6 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 
 | Term | Meaning |
 |---|---|
-| **Anti-entropy** | periodic exchange between peers to fill in missing operations |
 | **AutoNAT** | libp2p protocol that estimates whether a peer is reachable from the public internet |
 | **Board** | one shared whiteboard, identified by `BoardId`; its state = strokes + tombstones |
 | **Bootstrap node** | a known libp2p peer that helps a node join the Kademlia network |
@@ -12,8 +11,6 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | **Chunk** | fixed-size world tile; unit of render caching |
 | **Contract** | the effect every impl of a seam must have; `docs/contracts/` |
 | **DCUtR** | libp2p protocol that coordinates a direct connection attempt between peers already connected through a relay |
-| **Diverged** | local state has things the live session lacks: user picks merge / copy / discard |
-| **Fast-forward** | joining when local state ⊆ live state: union with the live state, no prompt |
 | **Gossip** | broadcast by forwarding to a few random peers instead of all |
 | **Kosher** | code meeting every rule in `RULES.md` |
 | **Lamport timestamp** | logical clock on each stroke: max seen + 1; with `PeerId` gives draw order |

@@ -9,7 +9,7 @@ relay fallback; M1 proves direct and relayed peers, manual LAN join, Noise encry
   - MVP for the grade is a vertical stack of A4 pages, PDF export, internet connection through STUN
     and a DHT rendezvous (ADR 0025) with manual `ip:port` join, and both front ends: CLI (ADR 0016, preferred) and
     an egui start menu + connect modal (egui already a dependency, ADR 0007).
-  - MVP is functional by M1 with layer 0 everywhere: `LinearIndex`, `Raw`, `SendToAll`, and `Naive`.
+  - MVP is functional by M1 with layer 0 everywhere: `LinearIndex`, `Raw`, `BoardSync`, and `Naive`.
     Coordinates remain `i64` world units (ADR 0014); drawing is limited to pages, with an add-page
     action.
   - Kacper owns networking; Mateusz owns core, pages, save/load, PDF export, and sim; Filip owns

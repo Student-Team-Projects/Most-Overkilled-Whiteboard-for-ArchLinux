@@ -26,9 +26,10 @@ flowchart LR
 | `StrokeCodec` | `Raw` | `Packed` (M4) | T12 |
 | `StrokeCache` | `DecodeAll` | `ChunkWorkingSet` (M4) | T25 |
 | `StrokeRenderer` | `Naive` | `ChunkMesh` → `ChunkTexture` (M4) | T13 |
-| `Broadcast` | `SendToAll` | `Gossip` | T18 |
+| Broadcast (part of `BoardSync`) | send to connected peers | gossip | — |
 | `Discovery` | candidates from manual `ip:port` (+ `Localhost` for tests) | libp2p AutoNAT, Kademlia, relay, and DCUtR (M1); LAN / virtual network (M4) | T17 |
-| `AntiEntropy` | `FullSet` | `VersionVector` | M2 |
+
+`BoardSync` is the concrete broadcast/catch-up protocol owner (ADR 0035), not an oracle/fast seam.
 
 | Rule | Source |
 |---|---|

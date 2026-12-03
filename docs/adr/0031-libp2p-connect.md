@@ -25,9 +25,8 @@ Amended by ADR 0034 (2026-12-02): relay reservation timing and relay/DCUtR behav
 - **Why:** relay fallback and encryption for free, and a protocol stack others maintain; our
   sans-IO core and tests stay as they are.
 - **Consequences:**
-  - ADR 0003: links are reliable streams, not UDP datagrams; anti-entropy still heals what a dropped
-    link loses. `Transport` and `Sim` keep their contract, so `Broadcast`, `AntiEntropy` and the
-    seeded chaos tests do not change.
+  - ADR 0003: streams replace UDP datagrams; `Link` stays best-effort at the protocol boundary.
+    `BoardSync` owns full-log catch-up on join and reconnect (ADR 0035).
   - ADR 0004: the net thread runs a Tokio runtime for the adapter; the rest stays threads + channels.
   - ADR 0025: STUN, Mainline and our punching are replaced; session code, manual `ip:port` and the
     error messages stay. #70, #71 and #75 need re-scoping.

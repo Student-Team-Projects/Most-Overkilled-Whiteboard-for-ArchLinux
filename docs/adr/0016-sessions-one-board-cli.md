@@ -15,5 +15,5 @@ random.
     `join` matches a name or an id prefix among boards this machine knows; a DHT join needs the
     full code.
   - CLI: `wb new <name>` · `wb join <name|id>` · `wb open <file>` · `wb list`. Ctrl+S saves. MVP `join` takes a code, optionally with `ip:port` (ADR 0025).
-  - The "diverged" choice (ADR 0006) is an in-app dialog. An in-app session browser is optional (M4).
-- **Why:** smallest UX that covers create / join / reopen; the dialog works without a terminal.
+  - Join and reopen merge by union (ADR 0035). An in-app session browser is optional (M4).
+- **Why:** smallest UX that covers create / join / reopen.

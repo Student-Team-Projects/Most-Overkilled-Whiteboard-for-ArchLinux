@@ -3,19 +3,17 @@
 Status: accepted · 2026-11-12 (all 3, after the M0 demo) · closes G25 · first draft by Filip
 
 - **Context:** the MVP is a vertical stack of A4 pages with PDF export of the pages that have
-  something drawn (ADR 0019). If pages existed only per instance, a peer that joins or reopens a
-  file could get strokes on pages it does not have, and an empty page added by one peer would never
-  reach the others. T30 asks for an add-page that is idempotent across peers. The infinite canvas
-  (M4) must not need a new board format.
+  something drawn (ADR 0019). Pages must replicate: joiners need the pages holding received
+  strokes, including empty pages added remotely. T30 needs idempotent add-page across peers;
+  infinite canvas (M4) must use the same board format.
 - **Decision — pages:**
   - New op `Op::AddPage { id: OpId, count: u32 }` meaning "at least `count` pages exist". Adding a
     page at the end sends `count = page_count + 1`; two peers adding at once send the same `count`
     and get one new page, not two.
   - `Board::page_count()` = the maximum of 1, of every applied `AddPage.count`, and of one past the
-    page holding the lowest bounding-box point of every added stroke (erased ones too); 1 on an
-    empty board; saturating at `u32::MAX`. The stroke part keeps a stroke whose `Add` overtakes
-    its `AddPage` on an existing page. It is on `Board` because only the board holds the `AddPage`
-    ops; the page view, "add page" and the export dialog all need it.
+    page holding the lowest bounding-box point of every added stroke (erased ones too), saturating
+    at `u32::MAX`. The stroke term keeps a stroke whose `Add` overtakes its `AddPage` on an
+    existing page. Only `Board` holds these ops; views and export also need the count.
   - Page `n` spans world `x` from 0 to 842 × 16 and `y` from `n` × (595 + 16) × 16 for 595 × 16
     units: landscape A4 at 72 dpi, one point = 16 world units (ADR 0014), and a 16 pt gap between
     vertically stacked pages. Its printable area is inset by 14 × 16 units.
@@ -38,13 +36,11 @@ Status: accepted · 2026-11-12 (all 3, after the M0 demo) · closes G25 · first
     Checked pages are written top to bottom.
 - **Why:** a maximum over growing sets is a CRDT for free, so pages need no new merge machinery
   and survive join, reopen and reordering. A fixed mode needs no CRDT at all; switching modes
-  later would need a last-writer-wins register, which v1 does not need. Ending a stroke at the
-  page edge keeps the data honest (no line across the gap) and makes "the page of a stroke" exact.
-  Vector PDF stays sharp at any zoom, maps exactly onto world units, and PDF draws round caps and
-  joins itself; `pdf-writer` is small, has no dependencies and is maintained by the typst team.
-- **Consequences:** protocol version bump (ADR 0015) · `anti-entropy.md` summaries and range pages
-  must cover `AddPage` ops · the G07 file header gains the mode · pages are never removed: a page
-  stays even when all its strokes are erased · two peers that add a page while apart (offline, a
-  partition, a diverged join) get one page, so their strokes on it overlap; accepted, since live
-  peers see each other's page within one round trip · T27's pen splits strokes at the page edge · T32
-  gains the page checkboxes.
+  later would need a last-writer-wins register, which v1 does not need.
+
+  Ending strokes at page edges prevents lines across gaps. Vector PDF stays sharp and maps to world
+  units with round caps and joins; `pdf-writer` is small, dependency-free, and maintained by typst.
+- **Consequences:** protocol version bump (ADR 0015); full-log catch-up includes `AddPage` (ADR 0035).
+  The G07 header gains the mode; pages are never removed. Concurrent page adds get one page, so
+  strokes can overlap; accepted, since live peers see pages within one round trip. T27 splits
+  strokes at page edges; T32 gains page checkboxes.

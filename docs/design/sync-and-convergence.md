@@ -1,7 +1,7 @@
 # Design: sync and convergence
 
-Why every peer ends with the same picture: the `Board` set, erase-wins, and anti-entropy healing loss.
-Overview → `docs/architecture.md` · contracts → `docs/contracts/board.md`, `docs/contracts/anti-entropy.md`.
+How union preserves board state and full-log catch-up repairs missed ops after reconnect.
+Overview → `docs/architecture.md` · contracts → `docs/contracts/board.md`, `docs/contracts/board-sync.md`.
 
 ## The board is a set — merge is union
 
@@ -27,20 +27,18 @@ sequenceDiagram
     Note over C: b1 stays invisible, same as on A and B
 ```
 
-## Broadcast may lose; anti-entropy heals
+## Loss waits for reconnect
 
 ```mermaid
 sequenceDiagram
     participant A as peer A
     participant B as peer B
-    participant C as peer C
-    A-)C: Broadcast op o1
-    A-xB: Broadcast op o1, lost
-    Note over B: B is missing o1
-    B->>A: AntiEntropy round: comparison summary
-    A->>B: comparison identifies missing o1
-    A->>B: send o1 after comparison (ordinary sync)
-    Note over A,C: all equal once no new ops and partitions heal
+    A-xB: Live op lost after Link accepted it
+    Note over B: Op may remain missing while connected
+    B->>A: Reconnect
+    A->>B: Full op log, ordinary op messages
+    B->>A: Full op log, ordinary op messages
+    Note over A,B: Union if catch-up messages arrive; duplicates harmless
 ```
 
 ## Reading guide
@@ -52,6 +50,4 @@ sequenceDiagram
 | draw order `(lamport, peer)` | ADR 0008, `docs/contracts/board.md` guarantee 4 |
 | every op has an `OpId` (dedup key) | ADR 0009 |
 | broadcast is best-effort | `docs/contracts/broadcast.md` |
-| convergence comes from anti-entropy | ADR 0003, `docs/contracts/anti-entropy.md` guarantee 1 |
-| round pacing, peer choice, page size | ADR 0023 |
-| version-vector growth per run | ADR 0022 |
+| catch-up is best-effort; no periodic repair | ADR 0035, `docs/contracts/board-sync.md` |

@@ -14,7 +14,7 @@ protocol state; adapter lifecycle is surfaced through `Link`.
 
 1. `peers()` never contains self.
 2. The adapter owns connection establishment and does not replay messages; lifecycle comes
-   from `Link`, and `AntiEntropy` starts healing after `PeerUp`.
+   from `Link`, and `BoardSync` starts full-log catch-up after `PeerUp` (ADR 0035).
 3. The Kademlia provider key is `SHA-256("wb-rendezvous-v1" || session_code)`. The code is never
    published or logged. DHT observers see the hash and peer addresses.
 

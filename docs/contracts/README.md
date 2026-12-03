@@ -69,6 +69,6 @@ Coordinate rule: every coordinate computation is `i64`; `i32` exists only as dec
 | `Link` | `link.md` | accepted · ADR 0032 |
 | `Discovery` | `discovery.md` | accepted · ADR 0032 |
 | `Broadcast` | `broadcast.md` | agreed |
-| `AntiEntropy` | `anti-entropy.md` | agreed |
+| `BoardSync` (protocol owner) | `board-sync.md` | accepted · ADR 0035 |
 
 Network contract accepted in ADR 0032 (2026-11-16); other contracts retain their recorded status. Later contract changes go through an ADR line and a PR; approving the PR is agreement to that change.

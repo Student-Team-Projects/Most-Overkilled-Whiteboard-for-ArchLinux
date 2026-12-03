@@ -18,15 +18,15 @@
 - **Out of scope:** security / auth (trust everyone on the virtual network) · non-Linux platforms.
   Shapes, text, images — "kind of in scope, nice as an extension, but we aim for drawing".
 - **Done means (final demo):** all of —
-  - 3+ peers draw live, boards converge.
+  - 3+ peers draw live; successful full-log catch-up unites their ops (ADR 0035).
   - Survives chaos + benchmarks: "simulation of the states so we simulate chaos on multiple machines
     simulating lets say 100 users drawing some lines deleting, causing a lot of events, and we test
     and benchmark".
   - Huge board stays smooth — on prepared generated examples.
   - Save to disk: "we want to be able to save it to the disk".
 - **Rejected / deferred:** pixel eraser (ADR 0002) · app-owned connection transport (0003) ·
-  always-merge-on-open (0006) · tombstone GC in v1.
-- **Open questions:** what a save file contains → G07 (reopen behaviour is decided: ADR 0006, ADR 0016).
+  tombstone GC in v1.
+- **Open questions:** what a save file contains → G07 (reopen behaviour: ADR 0016, ADR 0035).
 - **Re-scope 2026-10-15 (stakeholder, ADR 0019):** MVP for the grade = a page version (A4 pages, PDF
   export of pages with something drawn), connecting peers through libp2p and Kademlia rendezvous (ADR 0032) with a connect modal, and a
   visual interface, not CLI only — "we want both cli and visual as we prefer cli"; the egui menu is Kacper's call since egui is already a dependency. "if it works shitty but works we pass" — optimising
