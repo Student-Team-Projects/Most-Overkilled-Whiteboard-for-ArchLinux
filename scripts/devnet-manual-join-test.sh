@@ -17,7 +17,7 @@ cleanup() {
     if [[ -n ${WB_DEVNET_SUDO:-} ]]; then
       read -r -a backend <<< "$WB_DEVNET_SUDO"
       for i in 0 1; do
-        "${backend[@]}" exec "wb$i" -- /usr/bin/pkill -f "$PROBE" 2>/dev/null || true
+        "${backend[@]}" exec "wb$i" -- sh -c 'exec /usr/bin/pkill --nslist net --ns "$$" -f "$1"' sh "$PROBE" 2>/dev/null || true
       done
     else
       for i in 0 1; do
