@@ -364,7 +364,8 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         if let Some(JoinAddress::Multiaddr(address)) = address {
             let mut address = Multiaddr::from_str(address.as_str())
                 .map_err(|error| LinkError::Dial(error.to_string()))?;
-            let manual_peer = if let Some(Protocol::P2p(peer)) = address.pop() {
+            let manual_peer = if let Some(Protocol::P2p(peer)) = address.iter().last() {
+                let _ = address.pop();
                 self.swarm
                     .behaviour_mut()
                     .kad
@@ -538,10 +539,6 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
                         .iter()
                         .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL));
                     for addr in info.listen_addrs {
-                        self.swarm
-                            .behaviour_mut()
-                            .kad
-                            .add_address(&id, addr.clone());
                         if !peer.addresses.contains(&addr) {
                             peer.addresses.push(addr.clone());
                         }
