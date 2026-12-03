@@ -37,8 +37,8 @@ the cap; the envelope is the capped unit. Oversize length resets that stream; a 
 within the cap is counted and dropped while the stream stays open. `PeerId(u64)` is the first eight
 bytes, big-endian, of SHA-256(libp2p `PeerId` bytes) for this run.
 
-Connect order: direct dial; if AutoNAT says private, reserve Circuit Relay v2; attempt DCUtR; remain
-on relay if that attempt fails. Homelab bootstrap/relay addresses live only in a user TOML config file in the user config
+Connect order: direct dial; if a relay is configured, reserve Circuit Relay v2 immediately, without
+waiting for AutoNAT; attempt DCUtR; remain on relay if that attempt fails. Homelab bootstrap/relay addresses live only in a user TOML config file in the user config
 directory (for example, `bootstrap = ["<multiaddr>"]`); they are never committed to the repo. The
 devnet supplies its own config file. With no user config file, Amino bootstrap and manual join
 remain available, but relay does not. Manual join accepts `join <code> [ip:port | multiaddr]`; `ip:port` maps to
