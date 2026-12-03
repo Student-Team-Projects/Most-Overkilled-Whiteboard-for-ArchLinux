@@ -72,9 +72,6 @@ pub const DISCARDED: &[u8] = b"old connection";
 /// The first message explicitly sent on the recovered connection.
 pub const AFTER_RECONNECT: &[u8] = b"new connection";
 
-/// Big-endian framing prefix for the seven-byte empty discovery envelope.
-pub const EMPTY_ENVELOPE_PREFIX: [u8; 2] = [0, 7];
-
 /// Observation window while driving real localhost networking without an expected event.
 pub const LINK_QUIET: std::time::Duration = std::time::Duration::from_millis(100);
 /// Longer than the default five-second QUIC handshake timeout, to finish a blackholed dial.
@@ -140,8 +137,6 @@ pub const INVALID_EXTERNAL_ADDRESSES: [&str; 7] = [
 /// A wildcard bind must not count as an externally reachable address.
 pub const WILDCARD_LISTEN: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
-/// Initial tracing span identity for the test subscriber.
-pub const INITIAL_TRACE_SPAN: u64 = 1;
 /// Covers Kademlia's 500 ms bootstrap throttle, before Link's first one-second retry.
 pub const KADEMLIA_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_millis(900);
 /// Maximum observation window for the retried bootstrap dial.
