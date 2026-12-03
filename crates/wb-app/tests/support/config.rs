@@ -111,3 +111,12 @@ pub const NET_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15
 pub const NET_POLL: std::time::Duration = std::time::Duration::from_millis(10);
 /// Limit of the queues under test: room for a few items.
 pub const QUEUE_LIMIT: usize = 8;
+/// A bootstrap node a user adds in their config file.
+pub const USER_BOOTSTRAP: &str =
+    "/ip4/203.0.113.5/udp/4001/quic-v1/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN";
+/// Board of the node that only bootstraps the DHT in the rendezvous test.
+pub const DHT_BOOT_CODE: &str = "test-dht-bootstrap";
+/// Session code two peers find each other by through the DHT.
+pub const DHT_CODE: &str = "test-dht-code";
+/// A third peer's code, of another board, in the same DHT.
+pub const DHT_OTHER_CODE: &str = "test-dht-other";

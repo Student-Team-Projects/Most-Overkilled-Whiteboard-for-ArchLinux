@@ -5,12 +5,15 @@ use std::time::Instant;
 use wb_app::config::NET_OUTBOX_LIMIT;
 use wb_app::local_board::LocalBoard;
 use wb_app::model::Model;
-use wb_app::net_thread::{NetCommand, NetEvent, NetThread};
+use wb_app::net_thread::{Dht, NetCommand, NetEvent, NetThread};
 use wb_core::{Board, Op, TombstoneBoard};
 use wb_net::join::JoinCommand;
 use wb_net::rendezvous::SessionCode;
 
-use crate::support::config::{ALICE, BOB, NET_LISTEN, NET_POLL, NET_SYNC_WAIT, SYNC_CODE};
+use crate::support::config::{
+    ALICE, BOB, DHT_BOOT_CODE, DHT_CODE, DHT_OTHER_CODE, NET_LISTEN, NET_POLL, NET_SYNC_WAIT,
+    SYNC_CODE,
+};
 
 fn wait_for<T>(net: &mut NetThread, mut wanted: impl FnMut(NetEvent) -> Option<T>) -> Option<T> {
     let deadline = Instant::now() + NET_SYNC_WAIT;
@@ -33,10 +36,10 @@ fn page_op(board: &mut TombstoneBoard, author: wb_core::PeerId, count: u32) -> O
 fn a_joiner_gets_earlier_ops_and_both_sides_get_new_ones() -> Result<(), Box<dyn std::error::Error>>
 {
     let board = SessionCode::new(SYNC_CODE)?.board_id();
-    let mut alice = NetThread::start_for_board(board, NET_LISTEN, || {})?;
-    let mut bob = NetThread::start_for_board(board, NET_LISTEN, || {})?;
+    let mut alice = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
+    let mut bob = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
     let alice_address = wait_for(&mut alice, |event| match event {
-        NetEvent::Listening(address) => Some(address),
+        NetEvent::Listening { address, .. } => Some(address),
         _ => None,
     })
     .ok_or("alice never listened")?;
@@ -78,10 +81,10 @@ fn a_joiner_gets_earlier_ops_and_both_sides_get_new_ones() -> Result<(), Box<dyn
 #[test]
 fn both_sides_report_the_peer_count() -> Result<(), Box<dyn std::error::Error>> {
     let board = SessionCode::new(SYNC_CODE)?.board_id();
-    let mut alice = NetThread::start_for_board(board, NET_LISTEN, || {})?;
-    let mut bob = NetThread::start_for_board(board, NET_LISTEN, || {})?;
+    let mut alice = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
+    let mut bob = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
     let alice_address = wait_for(&mut alice, |event| match event {
-        NetEvent::Listening(address) => Some(address),
+        NetEvent::Listening { address, .. } => Some(address),
         _ => None,
     })
     .ok_or("alice never listened")?;
@@ -97,7 +100,7 @@ fn both_sides_report_the_peer_count() -> Result<(), Box<dyn std::error::Error>> 
 #[test]
 fn joining_by_code_alone_reports_why_it_cannot_start() -> Result<(), Box<dyn std::error::Error>> {
     let board = SessionCode::new(SYNC_CODE)?.board_id();
-    let mut bob = NetThread::start_for_board(board, NET_LISTEN, || {})?;
+    let mut bob = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
     bob.send(NetCommand::Join(JoinCommand::parse(&format!(
         "join {SYNC_CODE}"
     ))?));
@@ -112,10 +115,10 @@ fn joining_by_code_alone_reports_why_it_cannot_start() -> Result<(), Box<dyn std
 /// Alice and Bob on one board, Bob joined at Alice's address and both up.
 fn joined_pair() -> Result<(NetThread, NetThread), Box<dyn std::error::Error>> {
     let board = SessionCode::new(SYNC_CODE)?.board_id();
-    let mut alice = NetThread::start_for_board(board, NET_LISTEN, || {})?;
-    let mut bob = NetThread::start_for_board(board, NET_LISTEN, || {})?;
+    let mut alice = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
+    let mut bob = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
     let alice_address = wait_for(&mut alice, |event| match event {
-        NetEvent::Listening(address) => Some(address),
+        NetEvent::Listening { address, .. } => Some(address),
         _ => None,
     })
     .ok_or("alice never listened")?;
@@ -172,5 +175,67 @@ fn ops_drawn_here_are_authored_by_the_link_peer_id() -> Result<(), Box<dyn std::
         _ => None,
     });
     assert_eq!(author, Some(alice.local_peer_id()));
+    Ok(())
+}
+
+fn code_board(code: &str) -> Result<wb_core::BoardId, Box<dyn std::error::Error>> {
+    Ok(SessionCode::new(code)?.board_id())
+}
+
+#[test]
+fn through_the_dht_the_code_alone_finds_the_board_and_syncs_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut boot = NetThread::start_for_board(
+        code_board(DHT_BOOT_CODE)?,
+        NET_LISTEN,
+        Dht::default(),
+        || {},
+    )?;
+    let boot_address = wait_for(&mut boot, |event| match event {
+        NetEvent::Listening { multiaddr, .. } => Some(multiaddr),
+        _ => None,
+    })
+    .ok_or("the bootstrap node never listened")?;
+    let dht = Dht {
+        bootstrap: vec![boot_address],
+        advertise: Some(NET_LISTEN.ip()),
+    };
+    let board = code_board(DHT_CODE)?;
+    let mut alice = NetThread::start_for_board(board, NET_LISTEN, dht.clone(), || {})?;
+    let mut bob = NetThread::start_for_board(board, NET_LISTEN, dht.clone(), || {})?;
+    let mut carol =
+        NetThread::start_for_board(code_board(DHT_OTHER_CODE)?, NET_LISTEN, dht, || {})?;
+
+    let mut replica = TombstoneBoard::new();
+    let before_join = page_op(&mut replica, ALICE, 2);
+    alice.send(NetCommand::Publish(before_join.clone()));
+    alice.send(NetCommand::Join(JoinCommand::parse(&format!(
+        "join {DHT_CODE}"
+    ))?));
+    bob.send(NetCommand::Join(JoinCommand::parse(&format!(
+        "join {DHT_CODE}"
+    ))?));
+    carol.send(NetCommand::Join(JoinCommand::parse(&format!(
+        "join {DHT_OTHER_CODE}"
+    ))?));
+
+    let at_bob = wait_for(&mut bob, |event| match event {
+        NetEvent::RemoteOp(op) => Some(op),
+        NetEvent::Failed(reason) => panic!("bob failed: {reason}"),
+        _ => None,
+    });
+    assert_eq!(at_bob, Some(before_join));
+    let from_bob = page_op(&mut replica, BOB, 3);
+    bob.send(NetCommand::Publish(from_bob.clone()));
+    let at_alice = wait_for(&mut alice, |event| match event {
+        NetEvent::RemoteOp(op) => Some(op),
+        _ => None,
+    });
+    assert_eq!(at_alice, Some(from_bob));
+    assert!(
+        std::iter::from_fn(|| carol.try_recv())
+            .all(|event| !matches!(event, NetEvent::RemoteOp(_))),
+        "a board with another code got an op"
+    );
     Ok(())
 }

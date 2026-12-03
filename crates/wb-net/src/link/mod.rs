@@ -220,6 +220,8 @@ impl<D: DeserializeOwned, S: DeserializeOwned> Libp2pLink<D, S> {
         let mut swarm = SwarmBuilder::with_existing_identity(key)
             .with_tokio()
             .with_quic()
+            .with_dns()
+            .map_err(|e| LinkError::Listen(format!("DNS resolver: {e}")))?
             .with_behaviour(|_| behaviour)
             .map_err(|e| LinkError::Listen(e.to_string()))?
             .build();
