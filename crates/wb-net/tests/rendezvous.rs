@@ -1,3 +1,4 @@
+use wb_net::LinkEvent;
 use wb_net::join::{JoinCommand, JoinError};
 use wb_net::rendezvous::{ProviderKey, SessionCode};
 
@@ -5,10 +6,46 @@ use crate::support::{
     config::{
         JOIN_BAD_PEER_SUFFIXES, JOIN_DNS_ENDPOINTS, JOIN_IPV4_QUIC, JOIN_IPV4_SOCKET,
         JOIN_IPV6_QUIC, JOIN_IPV6_SOCKET, JOIN_OVERFLOW_PORT, JOIN_PEER_ID, JOIN_TCP,
-        JOIN_ZERO_PORT,
+        JOIN_ZERO_PORT, LINK_TIMEOUT, LOCAL_LISTEN, OURS,
     },
+    link::TestLink,
     rendezvous::multiaddr,
 };
+
+#[tokio::test]
+async fn manual_join_without_peer_suffix_connects_both_endpoint_forms() {
+    for socket_endpoint in [true, false] {
+        let mut host = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+        let address = if socket_endpoint {
+            host.listen_addr().to_string()
+        } else {
+            host.listen_multiaddr()
+        };
+        let mut joiner = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+        let command = JoinCommand::parse(&format!("join local-only {address}")).unwrap();
+        joiner
+            .join_session(command.session_code(), command.address())
+            .unwrap();
+
+        tokio::time::timeout(LINK_TIMEOUT, async {
+            let (mut host_up, mut joiner_up) = (false, false);
+            while !host_up || !joiner_up {
+                tokio::select! {
+                    event = host.next_event() => {
+                        assert_eq!(event, LinkEvent::PeerUp(joiner.local_peer_id()));
+                        host_up = true;
+                    }
+                    event = joiner.next_event() => {
+                        assert_eq!(event, LinkEvent::PeerUp(host.local_peer_id()));
+                        joiner_up = true;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("manual endpoint must establish a whiteboard link");
+    }
+}
 
 #[test]
 fn provider_key_matches_named_sha256_vectors() {
