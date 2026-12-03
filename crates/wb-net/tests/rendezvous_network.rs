@@ -10,9 +10,7 @@ use crate::support::config::{
 };
 use crate::support::link::TestLink;
 use crate::support::log_capture::{TraceCapture, capture_logs, logs};
-use crate::support::rendezvous::{
-    Holder, Participant, connect_through, manually_joined, settle_links,
-};
+use crate::support::rendezvous::{Holder, Participant, connect_through, settle_links};
 use wb_net::rendezvous::ProviderKey;
 use wb_net::rendezvous::SessionCode;
 use wb_net::{LinkError, LinkEvent, join::JoinCommand};
@@ -114,15 +112,15 @@ async fn same_code_discovers_through_a_production_bootstrap() {
 
 #[tokio::test]
 async fn manually_joined_participant_is_discoverable_by_a_third_peer() {
-    let (mut provider, mut seed, code) = manually_joined(true).await;
+    let (mut provider, mut seed, code) = Participant::manually_joined(true).await;
     let mut consumer = Participant::session(&[seed.listen_multiaddr()], &code).await;
     connect_through(&mut seed, &mut provider, &mut consumer).await;
 }
 
 #[tokio::test]
 async fn unconfirmed_manual_seed_forwards_discovery_to_an_existing_provider() {
-    let (mut provider, mut seed, code) = manually_joined(false).await;
-    let mut consumer = Participant::session(&[seed.listen_multiaddr()], &code).await;
+    let (mut provider, mut seed, code) = Participant::manually_joined(false).await;
+    let mut consumer = Participant::session(&[provider.listen_multiaddr()], &code).await;
     connect_through(&mut provider, &mut seed, &mut consumer).await;
 }
 
