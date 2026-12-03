@@ -10,7 +10,7 @@ use std::{
 
 use thiserror::Error;
 use tokio::{
-    runtime::{Builder, Runtime},
+    runtime::Builder,
     sync::{mpsc as tokio_mpsc, oneshot},
 };
 use wb_core::{BoardId, Op, PeerId, Time};
@@ -167,7 +167,6 @@ impl NetThread {
             board,
             listen,
             move || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-            || Builder::new_current_thread().enable_all().build(),
             Libp2pLink::tick,
             dht,
             wake,
@@ -189,138 +188,14 @@ impl NetThread {
     where
         F: FnMut() -> u64 + Send + 'static,
     {
-        Self::start_with_driver(
-            board,
-            listen,
-            source,
-            || Builder::new_current_thread().enable_all().build(),
-            Libp2pLink::tick,
-        )
-    }
-
-    // Keep construction and maintenance operations injectable without exposing link internals.
-    fn start_with_driver<F, R, T>(
-        board: BoardId,
-        listen: SocketAddr,
-        source: F,
-        build_runtime: R,
-        tick: T,
-    ) -> Result<Self, NetThreadError>
-    where
-        F: FnMut() -> u64 + Send + 'static,
-        R: FnOnce() -> io::Result<Runtime> + Send + 'static,
-        T: FnMut(&mut Link, Time) + Send + 'static,
-    {
         Self::spawn(
             board,
             listen,
             source,
-            build_runtime,
-            tick,
+            Libp2pLink::tick,
             Dht::default(),
             || {},
         )
-    }
-
-    fn spawn<F, R, T, W>(
-        board: BoardId,
-        listen: SocketAddr,
-        source: F,
-        build_runtime: R,
-        mut tick: T,
-        dht: Dht,
-        wake: W,
-    ) -> Result<Self, NetThreadError>
-    where
-        F: FnMut() -> u64 + Send + 'static,
-        R: FnOnce() -> io::Result<Runtime> + Send + 'static,
-        T: FnMut(&mut Link, Time) + Send + 'static,
-        W: Fn() + Send + 'static,
-    {
-        let mut clock = ElapsedTime::with_source(source);
-        let (started_tx, started_rx) = mpsc::sync_channel(1);
-        let (stop_tx, mut stop_rx) = oneshot::channel();
-        let (commands, mut commands_rx) = tokio_mpsc::channel(NET_COMMAND_QUEUE);
-        let (events_tx, events) = tokio_mpsc::channel(NET_EVENT_QUEUE);
-        let join = thread::Builder::new()
-            .name("wb-net".to_owned())
-            .spawn(move || {
-                let runtime = match build_runtime() {
-                    Ok(runtime) => runtime,
-                    Err(error) => {
-                        let _ = started_tx.send(Err(NetThreadError::Setup(error)));
-                        return;
-                    }
-                };
-                log::info!("joining the DHT through {} bootstrap nodes", dht.bootstrap.len());
-                let link =
-                    runtime.block_on(Link::new_with_bootstrap(board, listen, &dht.bootstrap));
-                let mut link = match link {
-                    Ok(link) => link,
-                    Err(error) => {
-                        let _ = started_tx.send(Err(NetThreadError::Link(error.to_string())));
-                        return;
-                    }
-                };
-                runtime.block_on(async move {
-                    let mut interval = tokio::time::interval(NET_TICK_INTERVAL);
-                    interval.tick().await;
-                    let now = clock.now();
-                    tick(&mut link, now);
-                    if started_tx.send(Ok((now, link.local_peer_id()))).is_err() {
-                        return;
-                    }
-                    let mut sync = BoardSync::new(board);
-                    log::info!(
-                        "listening on port {} as {:?}",
-                        link.listen_addr().port(),
-                        link.local_peer_id()
-                    );
-                    advertise(&mut link, dht.advertise);
-                    let mut backlog = EventBacklog::new(NET_EVENT_QUEUE);
-                    backlog.push(NetEvent::Listening {
-                        address: link.listen_addr(),
-                        multiaddr: link.listen_multiaddr(),
-                    });
-                    let mut joined: Option<JoinCommand> = None;
-                    let mut rejoin = tokio::time::interval(DHT_REJOIN_INTERVAL);
-                    loop {
-                        hand_to_ui(&mut backlog, &events_tx, &wake);
-                        tokio::select! {
-                            _ = &mut stop_rx => break,
-                            event = link.next_event(), if !backlog.is_full() => {
-                                backlog.extend(sync_link_event(&mut sync, event));
-                            }
-                            Some(command) = commands_rx.recv() => {
-                                backlog.extend(run_command(&mut link, &mut sync, &mut joined, command));
-                            }
-                            _ = interval.tick() => tick(&mut link, clock.now()),
-                            _ = rejoin.tick() => rejoin_while_alone(&mut link, &sync, joined.as_ref()),
-                        }
-                        send_to_peers(&mut link, &mut sync);
-                    }
-                });
-            })?;
-        let thread_id = join.thread().id();
-        match started_rx.recv() {
-            Ok(Ok((_first_tick, local_peer))) => Ok(Self {
-                stop: Some(stop_tx),
-                join: Some(join),
-                thread_id,
-                local_peer,
-                commands,
-                outbox: Outbox::new(NET_OUTBOX_LIMIT),
-                events,
-            }),
-            Ok(Err(error)) => {
-                let _ = join.join();
-                Err(error)
-            }
-            Err(_) => {
-                let _ = join.join();
-                Err(NetThreadError::Panicked)
-            }
-        }
     }
 
     /// This peer's id on the network, from the link's key; ops made here are authored by it.
@@ -403,6 +278,109 @@ impl Drop for NetThread {
                 io::stderr().lock(),
                 "failed to stop network thread: {error}"
             );
+        }
+    }
+}
+
+impl NetThread {
+    fn spawn<F, T, W>(
+        board: BoardId,
+        listen: SocketAddr,
+        source: F,
+        mut tick: T,
+        dht: Dht,
+        wake: W,
+    ) -> Result<Self, NetThreadError>
+    where
+        F: FnMut() -> u64 + Send + 'static,
+        T: FnMut(&mut Link, Time) + Send + 'static,
+        W: Fn() + Send + 'static,
+    {
+        let mut clock = ElapsedTime::with_source(source);
+        let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let (stop_tx, mut stop_rx) = oneshot::channel();
+        let (commands, mut commands_rx) = tokio_mpsc::channel(NET_COMMAND_QUEUE);
+        let (events_tx, events) = tokio_mpsc::channel(NET_EVENT_QUEUE);
+        let join = thread::Builder::new()
+            .name("wb-net".to_owned())
+            .spawn(move || {
+                let runtime = match Builder::new_current_thread().enable_all().build() {
+                    Ok(runtime) => runtime,
+                    Err(error) => {
+                        let _ = started_tx.send(Err(NetThreadError::Setup(error)));
+                        return;
+                    }
+                };
+                log::info!(
+                    "joining the DHT through {} bootstrap nodes",
+                    dht.bootstrap.len()
+                );
+                let link = runtime.block_on(Link::new_with_bootstrap(board, listen, &dht.bootstrap));
+                let mut link = match link {
+                    Ok(link) => link,
+                    Err(error) => {
+                        let _ = started_tx.send(Err(NetThreadError::Link(error.to_string())));
+                        return;
+                    }
+                };
+                runtime.block_on(async move {
+                    let mut interval = tokio::time::interval(NET_TICK_INTERVAL);
+                    interval.tick().await;
+                    let now = clock.now();
+                    tick(&mut link, now);
+                    if started_tx.send(Ok((now, link.local_peer_id()))).is_err() {
+                        return;
+                    }
+                    let mut sync = BoardSync::new(board);
+                    log::info!(
+                        "listening on port {} as {:?}",
+                        link.listen_addr().port(),
+                        link.local_peer_id()
+                    );
+                    advertise(&mut link, dht.advertise);
+                    let mut backlog = EventBacklog::new(NET_EVENT_QUEUE);
+                    backlog.push(NetEvent::Listening {
+                        address: link.listen_addr(),
+                        multiaddr: link.listen_multiaddr(),
+                    });
+                    let mut joined: Option<JoinCommand> = None;
+                    let mut rejoin = tokio::time::interval(DHT_REJOIN_INTERVAL);
+                    loop {
+                        hand_to_ui(&mut backlog, &events_tx, &wake);
+                        tokio::select! {
+                            _ = &mut stop_rx => break,
+                            event = link.next_event(), if !backlog.is_full() => {
+                                backlog.extend(sync_link_event(&mut sync, event));
+                            }
+                            Some(command) = commands_rx.recv() => {
+                                backlog.extend(run_command(&mut link, &mut sync, &mut joined, command));
+                            }
+                            _ = interval.tick() => tick(&mut link, clock.now()),
+                            _ = rejoin.tick() => rejoin_while_alone(&mut link, &sync, joined.as_ref()),
+                        }
+                        send_to_peers(&mut link, &mut sync);
+                    }
+                });
+            })?;
+        let thread_id = join.thread().id();
+        match started_rx.recv() {
+            Ok(Ok((_first_tick, local_peer))) => Ok(Self {
+                stop: Some(stop_tx),
+                join: Some(join),
+                thread_id,
+                local_peer,
+                commands,
+                outbox: Outbox::new(NET_OUTBOX_LIMIT),
+                events,
+            }),
+            Ok(Err(error)) => {
+                let _ = join.join();
+                Err(error)
+            }
+            Err(_) => {
+                let _ = join.join();
+                Err(NetThreadError::Panicked)
+            }
         }
     }
 }
@@ -533,7 +511,7 @@ fn op_kind(op: &Op) -> &'static str {
     }
 }
 
-// R2 exception: construction placement and tick dispatch need the private operation seam.
+// R2 exception: tick dispatch needs the private maintenance hook.
 #[cfg(test)]
 #[path = "../tests/net_thread_driver.rs"]
 mod tests;
