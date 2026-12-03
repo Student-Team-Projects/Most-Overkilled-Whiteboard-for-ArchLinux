@@ -72,9 +72,6 @@ pub const DISCARDED: &[u8] = b"old connection";
 /// The first message explicitly sent on the recovered connection.
 pub const AFTER_RECONNECT: &[u8] = b"new connection";
 
-/// Big-endian framing prefix for the seven-byte empty discovery envelope.
-pub const EMPTY_ENVELOPE_PREFIX: [u8; 2] = [0, 7];
-
 /// Observation window while driving real localhost networking without an expected event.
 pub const LINK_QUIET: std::time::Duration = std::time::Duration::from_millis(100);
 /// Longer than the default five-second QUIC handshake timeout, to finish a blackholed dial.

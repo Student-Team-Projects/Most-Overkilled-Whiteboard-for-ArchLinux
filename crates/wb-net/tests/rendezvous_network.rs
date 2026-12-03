@@ -165,31 +165,18 @@ async fn same_code_connects_via_provider_lookup_after_routing_eviction() {
 
 #[tokio::test]
 async fn kademlia_only_bootstrap_discovers_when_adapters_win_stream_ordering() {
-    let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
-    let (mut holder, mut provider, mut consumer) =
-        Holder::ordered_kademlia_participants(&code, Ordering::Less).await;
-    let record = holder.published(&mut provider).await;
-    holder.settle(&mut provider).await;
-    assert_eq!(
-        holder.closed_connections, 0,
-        "bootstrap transport was closed"
-    );
-    holder.evict(&record);
-    let responses_before = holder.provider_responses;
-    holder.connect(&mut provider, &mut consumer).await;
-    assert!(holder.provider_responses > responses_before);
-    assert!(!holder.contains(record.provider));
-    assert_eq!(
-        holder.closed_connections, 0,
-        "bootstrap transport was closed"
-    );
+    Box::pin(kademlia_only_bootstrap_discovers(Ordering::Less)).await;
 }
 
 #[tokio::test]
 async fn kademlia_only_bootstrap_discovers_when_adapters_lose_stream_ordering() {
+    Box::pin(kademlia_only_bootstrap_discovers(Ordering::Greater)).await;
+}
+
+async fn kademlia_only_bootstrap_discovers(ordering: Ordering) {
     let code = SessionCode::new(RENDEZVOUS_CODE).unwrap();
     let (mut holder, mut provider, mut consumer) =
-        Holder::ordered_kademlia_participants(&code, Ordering::Greater).await;
+        Holder::ordered_kademlia_participants(&code, ordering).await;
     let record = holder.published(&mut provider).await;
     holder.settle(&mut provider).await;
     assert_eq!(
@@ -340,4 +327,12 @@ async fn three_swarms_discover_each_other_through_hashed_provider_records() {
         !logs.contains(code.as_str()),
         "session code appeared in logs: {logs}"
     );
+}
+
+#[tokio::test]
+#[should_panic(expected = "Elapsed")]
+async fn pair_driver_times_out_when_peers_cannot_discover_each_other() {
+    let mut left = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+    let mut right = TestLink::new(OURS, LOCAL_LISTEN).await.unwrap();
+    crate::support::rendezvous::connected(&mut left, &mut right).await;
 }
