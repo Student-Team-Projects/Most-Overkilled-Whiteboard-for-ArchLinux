@@ -49,8 +49,8 @@ pub const EVERY: u64 = wb_net::config::REJECT_LOG_EVERY_MS;
 /// Localhost listener with an OS-selected port.
 pub const LOCAL_LISTEN: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
-/// Upper bound for real localhost handshakes, without sleeps in tests.
-pub const LINK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Upper bound for a complete localhost link operation, including Identify after Noise.
+pub const LINK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// RFC 8032 section 7.1, test 1 seed (known independently of the adapter).
 pub const IDENTITY_SEED: [u8; 32] = [
