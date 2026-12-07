@@ -21,7 +21,7 @@ below are its contract and its property tests. Format → `README.md` here.
 5. `stamp` gives a Lamport greater than every Lamport this board has seen and an OpId it has never seen (as an op or an erase target); a stamp is never handed out twice, even if its op is never applied.
 6. Inserting a stroke id, newly tombstoning a target, or raising `page_count` updates `state_hash` in O(1); duplicate adds and repeated erases leave it unchanged. Erase OpIds are not hashed. Equal canonical state has equal hashes.
 7. The board retains every erase op with its OpId and target, even before the target's Add arrives,
-   and every add-page op with its OpId and count; anti-entropy resends them (`docs/contracts/anti-entropy.md`).
+   and every add-page op with its OpId and count; full-log catch-up resends them (`docs/contracts/board-sync.md`).
 8. `page_count` is the maximum of 1, of every applied add-page count, and of one past the page
    holding the lowest bounding-box point of every added stroke, erased ones included. It never
    decreases, and replicas with the same ops agree on it, whatever the order (ADR 0027).
