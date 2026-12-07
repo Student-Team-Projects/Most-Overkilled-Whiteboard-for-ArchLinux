@@ -2,17 +2,13 @@
 // Poisoned fixture locks must fail the test immediately.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::{
-    Arc, Mutex, Once, OnceLock,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use tracing::{
-    Event, Metadata, Subscriber,
+    Event, Subscriber,
     field::{Field, Visit},
     span::{Attributes, Id, Record},
 };
-
-use super::config::INITIAL_TRACE_SPAN;
+use tracing_subscriber::{Layer, layer::Context, prelude::*};
 
 static LOGGER: CaptureLogger = CaptureLogger;
 static LOGGER_INIT: Once = Once::new();
@@ -57,7 +53,6 @@ pub fn logs() -> String {
 /// later calls reuse it and retain records accumulated by earlier calls.
 pub struct TraceCapture {
     records: Arc<Mutex<Vec<String>>>,
-    next_span: Arc<AtomicU64>,
 }
 
 impl TraceCapture {
@@ -68,9 +63,11 @@ impl TraceCapture {
             .get_or_init(|| {
                 let capture = Self {
                     records: Arc::default(),
-                    next_span: Arc::new(AtomicU64::new(INITIAL_TRACE_SPAN)),
                 };
-                tracing::subscriber::set_global_default(capture.clone()).unwrap();
+                tracing::subscriber::set_global_default(
+                    tracing_subscriber::registry().with(capture.clone()),
+                )
+                .unwrap();
                 capture
             })
             .clone()
@@ -91,32 +88,22 @@ impl Visit for Fields {
     }
 }
 
-impl Subscriber for TraceCapture {
-    fn enabled(&self, _: &Metadata<'_>) -> bool {
-        true
-    }
-
-    fn new_span(&self, attrs: &Attributes<'_>) -> Id {
+impl<S: Subscriber> Layer<S> for TraceCapture {
+    fn on_new_span(&self, attrs: &Attributes<'_>, _: &Id, _: Context<'_, S>) {
         let mut fields = Fields(attrs.metadata().target().to_owned());
         attrs.record(&mut fields);
         self.records.lock().unwrap().push(fields.0);
-        Id::from_u64(self.next_span.fetch_add(1, Ordering::Relaxed))
     }
 
-    fn record(&self, _: &Id, values: &Record<'_>) {
+    fn on_record(&self, _: &Id, values: &Record<'_>, _: Context<'_, S>) {
         let mut fields = Fields(String::new());
         values.record(&mut fields);
         self.records.lock().unwrap().push(fields.0);
     }
 
-    fn record_follows_from(&self, _: &Id, _: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
+    fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
         let mut fields = Fields(event.metadata().target().to_owned());
         event.record(&mut fields);
         self.records.lock().unwrap().push(fields.0);
     }
-
-    fn enter(&self, _: &Id) {}
-    fn exit(&self, _: &Id) {}
 }
