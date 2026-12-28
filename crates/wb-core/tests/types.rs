@@ -1,8 +1,6 @@
 //! Wire round trip of the shared domain types.
 
-use wb_core::{
-    Aabb, BoardId, EncodedPoints, Lamport, Op, OpId, Outgoing, PeerId, Rgba, Stroke, WorldPos,
-};
+use wb_core::{Aabb, BoardId, EncodedPoints, Lamport, Op, OpId, PeerId, Rgba, Stroke, WorldPos};
 
 #[test]
 fn postcard_round_trip() -> Result<(), postcard::Error> {
@@ -19,17 +17,9 @@ fn postcard_round_trip() -> Result<(), postcard::Error> {
         id: OpId::new(PeerId(43), 8),
         target: id,
     };
-    let original = (
-        BoardId([0, 1, 2, 3, 4, 5, 254, 255]),
-        add,
-        erase.clone(),
-        Outgoing {
-            to: PeerId(44),
-            msg: erase,
-        },
-    );
+    let original = (BoardId([0, 1, 2, 3, 4, 5, 254, 255]), add, erase);
     let bytes = postcard::to_allocvec(&original)?;
-    let decoded: (BoardId, Op, Op, Outgoing<Op>) = postcard::from_bytes(&bytes)?;
+    let decoded: (BoardId, Op, Op) = postcard::from_bytes(&bytes)?;
     assert_eq!(decoded, original);
     Ok(())
 }

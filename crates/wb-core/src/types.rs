@@ -286,12 +286,3 @@ pub struct Time(
     /// Millisecond value.
     pub u64,
 );
-
-/// Sans-IO effect carrying a message for one peer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Outgoing<M> {
-    /// Destination peer.
-    pub to: PeerId,
-    /// Message to send.
-    pub msg: M,
-}

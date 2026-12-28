@@ -29,7 +29,6 @@ until a second exists (ADR 0038); they add no seam traits.
 - `Stroke` — id, Lamport timestamp, color, width in world units (ADR 0013), bounding box, and encoded points.
 - `Op` — `Add(Stroke)`, `Erase { id, target }`, or `AddPage { id, count }` (ADR 0027); new variants may be added (ADR 0015).
 - `Time` — injected millisecond time; drivers provide it and it is never read from the OS.
-- `Outgoing` — sans-IO destination peer and message.
 
 Wire types (`wb-net`, discovery payloads are generic):
 
