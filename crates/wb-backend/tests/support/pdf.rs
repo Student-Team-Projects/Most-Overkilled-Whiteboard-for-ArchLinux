@@ -39,38 +39,39 @@ impl PdfPage {
     pub fn operators(&self) -> Vec<&str> {
         self.ops.iter().map(|(name, _)| name.as_str()).collect()
     }
-}
 
-/// Parses `bytes` as a PDF and returns its pages in order.
-pub fn read_pages(bytes: &[u8]) -> Vec<PdfPage> {
-    let document = lopdf::Document::load_mem(bytes).unwrap();
-    document
-        .get_pages()
-        .values()
-        .map(|&id| {
-            let page = document.get_dictionary(id).unwrap();
-            let media_box = page
-                .get(b"MediaBox")
-                .unwrap()
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|number| number.as_float().unwrap())
-                .collect();
-            let content = lopdf::content::Content::decode(&document.get_page_content(id)).unwrap();
-            let ops = content
-                .operations
-                .into_iter()
-                .map(|op| {
-                    let operands = op
-                        .operands
-                        .iter()
-                        .filter_map(|operand| operand.as_float().ok())
-                        .collect();
-                    (op.operator, operands)
-                })
-                .collect();
-            PdfPage { media_box, ops }
-        })
-        .collect()
+    /// Parses `bytes` as a PDF and returns its pages in order.
+    pub fn all_in(bytes: &[u8]) -> Vec<Self> {
+        let document = lopdf::Document::load_mem(bytes).unwrap();
+        document
+            .get_pages()
+            .values()
+            .map(|&id| {
+                let page = document.get_dictionary(id).unwrap();
+                let media_box = page
+                    .get(b"MediaBox")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|number| number.as_float().unwrap())
+                    .collect();
+                let content =
+                    lopdf::content::Content::decode(&document.get_page_content(id)).unwrap();
+                let ops = content
+                    .operations
+                    .into_iter()
+                    .map(|op| {
+                        let operands = op
+                            .operands
+                            .iter()
+                            .filter_map(|operand| operand.as_float().ok())
+                            .collect();
+                        (op.operator, operands)
+                    })
+                    .collect();
+                Self { media_box, ops }
+            })
+            .collect()
+    }
 }

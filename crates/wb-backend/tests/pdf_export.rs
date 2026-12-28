@@ -1,10 +1,13 @@
 //! PDF export: which pages the dialog checks and what each exported page holds (ADR 0027).
 
-use wb_backend::{Backend, EditOutcome, files};
-use wb_core::{Page, Rgba, WorldPos};
+use wb_backend::{Backend, EditOutcome, board::BoardView, board::DecodeAll, files};
+use wb_core::{
+    Board, EncodedPoints, LinearIndex, Op, Page, PeerId, Raw, Rgba, StrokeCodec, TombstoneBoard,
+    WorldPos,
+};
 
 use crate::support::config::{PDF_BLUE, PDF_RED, PDF_STROKE_WIDTH, PDF_TOLERANCE};
-use crate::support::pdf::{PdfPage, offline_backend, read_pages};
+use crate::support::pdf::{PdfPage, offline_backend};
 
 /// `offset`, in world units, from the top-left corner of `page`.
 fn on_page(page: Page, offset: (i64, i64)) -> WorldPos {
@@ -31,7 +34,7 @@ fn with_pages(count: u32) -> Backend {
 }
 
 fn export(backend: &mut Backend, pages: &[Page]) -> Vec<PdfPage> {
-    read_pages(&files::pdf(backend.view(), pages))
+    PdfPage::all_in(&files::pdf(backend.view(), pages))
 }
 
 fn assert_close(actual: &[f32], expected: &[f32]) {
@@ -123,6 +126,27 @@ fn strokes_are_drawn_bottom_first() {
     let page = &export(&mut backend, &[Page(0)])[0];
 
     assert_eq!(page.operands("RG"), vec![rgb(PDF_RED), rgb(PDF_BLUE)]);
+}
+
+#[test]
+fn a_stroke_whose_points_do_not_decode_is_left_out() {
+    let broken = EncodedPoints(vec![0xff]);
+    assert!(Raw.decode(&broken).is_err());
+    let mut board = TombstoneBoard::new();
+    let stamp = board.stamp(PeerId(1));
+    let bbox = Page(0).printable_area();
+    board.apply(Op::add(stamp, PDF_RED, PDF_STROKE_WIDTH, broken, bbox));
+    let index = LinearIndex::new();
+    let mut cache = DecodeAll::new(Raw);
+    let view = BoardView {
+        board: &board,
+        index: &index,
+        cache: &mut cache,
+    };
+
+    let pages = PdfPage::all_in(&files::pdf(view, &[Page(0)]));
+
+    assert!(pages[0].operands("S").is_empty());
 }
 
 #[test]
