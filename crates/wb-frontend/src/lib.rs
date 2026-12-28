@@ -1,6 +1,6 @@
-//! The whiteboard app: camera, tools, rendering and the window's views. `main.rs` only opens
-//! the window.
+//! The whiteboard frontend: the window, camera, tools, rendering and views.
 
+mod app;
 pub mod camera;
 mod color;
 pub mod config;
@@ -10,3 +10,5 @@ pub mod start_menu;
 pub mod stroke_renderer;
 pub mod tool;
 pub mod view;
+
+pub use app::{RunError, run};
