@@ -77,14 +77,13 @@ fn reconnect_resets_backoff_and_live_peer_never_expires() {
 // R2 exception: provider events and injected retry time are private to the adapter.
 #[tokio::test]
 async fn discovered_provider_is_dialed_when_retry_is_due_after_first_dial_failure() {
-    let mut link = Libp2pLink::<Vec<u8>, Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
+    let mut link = Libp2pLink::<Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
         .await
         .unwrap();
     let provider = identity::Keypair::generate_ed25519().public().to_peer_id();
     // Bind without answering QUIC so failure is real and the port cannot be reused.
     let blackhole = UdpSocket::bind(LISTEN).unwrap();
-    let address =
-        <libp2p::Multiaddr as super::FromSocket>::from_socket(blackhole.local_addr().unwrap());
+    let address = super::quic_address(blackhole.local_addr().unwrap());
     link.swarm
         .behaviour_mut()
         .kad
@@ -140,7 +139,7 @@ async fn discovered_provider_is_dialed_when_retry_is_due_after_first_dial_failur
     assert!(!link.peers.contains_key(&local));
 }
 
-fn pending_dials(link: &Libp2pLink<Vec<u8>, Vec<u8>>) -> u32 {
+fn pending_dials(link: &Libp2pLink<Vec<u8>>) -> u32 {
     link.swarm
         .network_info()
         .connection_counters()
@@ -150,15 +149,14 @@ fn pending_dials(link: &Libp2pLink<Vec<u8>, Vec<u8>>) -> u32 {
 // R2 exception: provider discovery and synchronous dial failure are private swarm events.
 #[tokio::test]
 async fn provider_retry_uses_addresses_learned_after_initial_no_addresses_failure() {
-    let mut link = Libp2pLink::<Vec<u8>, Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
+    let mut link = Libp2pLink::<Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
         .await
         .unwrap();
     let provider = identity::Keypair::generate_ed25519().public().to_peer_id();
     found_provider(&mut link, provider);
     assert_eq!(pending_dials(&link), 0, "first dial has no addresses");
     let blackhole = UdpSocket::bind(LISTEN).unwrap();
-    let address =
-        <libp2p::Multiaddr as super::FromSocket>::from_socket(blackhole.local_addr().unwrap());
+    let address = super::quic_address(blackhole.local_addr().unwrap());
     link.swarm
         .behaviour_mut()
         .kad
@@ -191,13 +189,12 @@ async fn provider_retry_uses_addresses_learned_after_initial_no_addresses_failur
 // R2 exception: manual-join dial registration is private swarm behavior.
 #[tokio::test]
 async fn peer_qualified_manual_join_is_registered_before_a_failed_first_dial() {
-    let mut link = Libp2pLink::<Vec<u8>, Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
+    let mut link = Libp2pLink::<Vec<u8>>::new(BOARD, LISTEN.parse().unwrap())
         .await
         .unwrap();
     let peer = identity::Keypair::generate_ed25519().public().to_peer_id();
     let blackhole = UdpSocket::bind(LISTEN).unwrap();
-    let route =
-        <libp2p::Multiaddr as super::FromSocket>::from_socket(blackhole.local_addr().unwrap());
+    let route = super::quic_address(blackhole.local_addr().unwrap());
     let endpoint = route.clone().with(libp2p::multiaddr::Protocol::P2p(peer));
     let join_address = crate::join::JoinAddress::parse(&endpoint.to_string()).unwrap();
     let code = crate::rendezvous::SessionCode::new("manual-retry").unwrap();
@@ -244,8 +241,9 @@ async fn peer_qualified_manual_join_is_registered_before_a_failed_first_dial() {
     );
 }
 
-fn found_provider(link: &mut Libp2pLink<Vec<u8>, Vec<u8>>, provider: PeerId) {
+fn found_provider(link: &mut Libp2pLink<Vec<u8>>, provider: PeerId) {
     let key = kad::RecordKey::new(&PROVIDER_KEY);
+    link.provider_key = Some(key.clone());
     let id = link.swarm.behaviour_mut().kad.get_providers(key.clone());
     link.swarm_event(SwarmEvent::Behaviour(BehaviourEvent::Kad(
         kad::Event::OutboundQueryProgressed {

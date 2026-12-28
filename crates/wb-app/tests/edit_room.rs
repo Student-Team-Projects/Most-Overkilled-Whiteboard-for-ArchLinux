@@ -1,7 +1,6 @@
 //! Edits wait while the network outbox has no room for their ops (ADR 0033).
 
-use wb_app::controller::{Command, Controller, PageStackController};
-use wb_app::local_board::LocalBoard;
+use wb_app::controller::{Command, PageStackController};
 use wb_app::model::Model;
 use wb_core::{Board, WorldPos};
 

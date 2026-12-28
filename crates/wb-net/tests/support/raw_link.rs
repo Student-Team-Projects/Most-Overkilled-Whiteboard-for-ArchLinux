@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 
 use futures::{AsyncReadExt, AsyncWriteExt};
 
-use super::config::{self, IDENTITY_SEED, LINK_TIMEOUT, LOCAL_LISTEN, UDP_PROBE_BUFFER};
+use super::config::{IDENTITY_SEED, LINK_TIMEOUT, LOCAL_LISTEN, UDP_PROBE_BUFFER};
 use super::link::TestLink;
 #[path = "raw_endpoint.rs"]
 mod raw_endpoint;
@@ -26,7 +26,9 @@ impl RawPeer {
     }
     async fn start(remote: Option<SocketAddr>) -> Self {
         let key = libp2p::identity::Keypair::ed25519_from_bytes(IDENTITY_SEED).unwrap();
-        let endpoint = RawEndpoint::new(key, LOCAL_LISTEN, remote).await.unwrap();
+        let endpoint = RawEndpoint::new(key, LOCAL_LISTEN, remote, false)
+            .await
+            .unwrap();
         Self {
             addr: endpoint.addr,
             endpoint,

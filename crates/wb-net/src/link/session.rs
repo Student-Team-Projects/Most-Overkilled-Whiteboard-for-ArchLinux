@@ -17,6 +17,7 @@ use crate::config::{LINK_HANDSHAKE_TIMEOUT, LINK_PROTOCOL, LINK_QUEUE, MAX_DATAG
 
 pub(super) struct Session {
     pub generation: u64,
+    pub outbound: bool,
     pub outgoing: mpsc::Sender<Vec<u8>>,
     pub abort: AbortHandle,
     pub ready: bool,
@@ -34,6 +35,7 @@ impl Session {
         control: libp2p_stream::Control,
         incoming: mpsc::Sender<Notice>,
     ) -> (Self, Job) {
+        let outbound = inbound.is_none();
         let (outgoing, receiver) = mpsc::channel(LINK_QUEUE);
         let (abort, registration) = AbortHandle::new_pair();
         let job = async move {
@@ -54,6 +56,7 @@ impl Session {
         (
             Self {
                 generation,
+                outbound,
                 outgoing,
                 abort,
                 ready: false,

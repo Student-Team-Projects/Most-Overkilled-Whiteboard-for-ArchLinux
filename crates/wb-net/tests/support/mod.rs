@@ -1,5 +1,6 @@
 //! Everything the tests share that is not a test: generators and named parameters.
 
+pub mod board_sync;
 #[allow(dead_code)] // Some parameters are shared with the manual example but unused by test cases.
 pub mod config;
 pub mod envelope;

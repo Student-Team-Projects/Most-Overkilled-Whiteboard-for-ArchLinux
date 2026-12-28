@@ -1,15 +1,15 @@
-//! A board with its index and cache, painted off screen, for the `StrokeRenderer` tests.
+//! A board with its index and cache, painted off screen, for the `Naive` tests.
 
 use egui::{Color32, Context, Pos2, RawInput, Rect, Shape};
+use wb_app::DecodeAll;
 use wb_app::camera::AffineCamera;
-use wb_app::stroke_renderer::StrokeRenderer;
-use wb_app::{DecodeAll, StrokeCache};
+use wb_app::stroke_renderer::Naive;
 use wb_core::{
     Aabb, Board, LinearIndex, Op, Raw, Rgba, SpatialIndex, StrokeCodec, StrokeId, TombstoneBoard,
     WorldPos,
 };
 
-use super::config::{AUTHOR, BUDGET, OPENING_ZOOM, VIEWPORT, WIDTH};
+use super::config::{AUTHOR, BUDGET, VIEWPORT, WIDTH};
 
 /// What a renderer reads, kept in step the way the app keeps it.
 pub struct Scene {
@@ -47,9 +47,9 @@ impl Scene {
 
     /// The colours of the dots `renderer` paints in one frame of a `VIEWPORT`-sized screen whose
     /// centre shows the world origin, in paint order. Every painted point has one dot.
-    pub fn painted_dots(&mut self, renderer: &mut impl StrokeRenderer) -> Vec<Color32> {
+    pub fn painted_dots(&mut self, renderer: &mut Naive) -> Vec<Color32> {
         let screen = Rect::from_min_size(Pos2::ZERO, VIEWPORT);
-        let camera = AffineCamera::new(WorldPos::new(0, 0), screen.center(), OPENING_ZOOM);
+        let camera = AffineCamera::new(WorldPos::new(0, 0), screen.center(), 1.0);
         let input = RawInput {
             screen_rect: Some(screen),
             ..RawInput::default()

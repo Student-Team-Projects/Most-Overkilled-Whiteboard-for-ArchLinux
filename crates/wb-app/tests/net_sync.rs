@@ -3,16 +3,16 @@
 use std::time::Instant;
 
 use wb_app::config::NET_OUTBOX_LIMIT;
-use wb_app::local_board::LocalBoard;
+use wb_app::local_board::SimpleLocalBoard;
 use wb_app::model::Model;
 use wb_app::net_thread::{Dht, NetCommand, NetEvent, NetThread};
-use wb_core::{Board, Op, TombstoneBoard};
+use wb_core::{Board, Op, TombstoneBoard, WorldPos};
 use wb_net::join::JoinCommand;
 use wb_net::rendezvous::SessionCode;
 
 use crate::support::config::{
     ALICE, BOB, DHT_BOOT_CODE, DHT_CODE, DHT_OTHER_CODE, NET_LISTEN, NET_POLL, NET_SYNC_WAIT,
-    SYNC_CODE,
+    REACH, RED, SYNC_CODE, WIDTH,
 };
 
 fn wait_for<T>(net: &mut NetThread, mut wanted: impl FnMut(NetEvent) -> Option<T>) -> Option<T> {
@@ -33,8 +33,8 @@ fn page_op(board: &mut TombstoneBoard, author: wb_core::PeerId, count: u32) -> O
 }
 
 #[test]
-fn a_joiner_gets_earlier_ops_and_both_sides_get_new_ones() -> Result<(), Box<dyn std::error::Error>>
-{
+fn two_net_threads_union_existing_logs_then_sync_draw_erase_and_pages()
+-> Result<(), Box<dyn std::error::Error>> {
     let board = SessionCode::new(SYNC_CODE)?.board_id();
     let mut alice = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
     let mut bob = NetThread::start_for_board(board, NET_LISTEN, Dht::default(), || {})?;
@@ -43,36 +43,65 @@ fn a_joiner_gets_earlier_ops_and_both_sides_get_new_ones() -> Result<(), Box<dyn
         _ => None,
     })
     .ok_or("alice never listened")?;
-
-    let mut replica = TombstoneBoard::new();
-    let before_join = page_op(&mut replica, ALICE, 2);
-    alice.send(NetCommand::Publish(before_join.clone()));
+    let origin = WorldPos::new(0, 0);
+    let mut alice_board = SimpleLocalBoard::new(alice.local_peer_id());
+    let mut bob_board = SimpleLocalBoard::new(bob.local_peer_id());
+    alice_board.add_stroke(&[origin], RED, WIDTH)?;
+    alice_board.erase_touched(origin, REACH);
+    alice_board.add_page();
+    let before_join = alice_board.take_local_ops();
+    assert_eq!(before_join.len(), 3, "add, erase, empty page");
+    for op in &before_join {
+        alice.send(NetCommand::Publish(op.clone()));
+    }
+    bob_board.add_stroke(&[origin], RED, WIDTH)?;
+    let bob_before_join = bob_board.take_local_ops();
+    for op in &bob_before_join {
+        bob.send(NetCommand::Publish(op.clone()));
+    }
     bob.send(NetCommand::Join(JoinCommand::parse(&format!(
         "join {SYNC_CODE} {alice_address}"
     ))?));
-
-    let early = wait_for(&mut bob, |event| match event {
+    let remote_op = |event| match event {
         NetEvent::RemoteOp(op) => Some(op),
         _ => None,
-    });
-    assert_eq!(early, Some(before_join));
-
-    let from_bob = page_op(&mut replica, BOB, 3);
-    bob.send(NetCommand::Publish(from_bob.clone()));
-    let at_alice = wait_for(&mut alice, |event| match event {
-        NetEvent::RemoteOp(op) => Some(op),
-        _ => None,
-    });
-    assert_eq!(at_alice, Some(from_bob));
-
-    let from_alice = page_op(&mut replica, ALICE, 4);
-    alice.send(NetCommand::Publish(from_alice.clone()));
-    let at_bob = wait_for(&mut bob, |event| match event {
-        NetEvent::RemoteOp(op) => Some(op),
-        _ => None,
-    });
-    assert_eq!(at_bob, Some(from_alice));
-
+    };
+    for expected in before_join {
+        let op = wait_for(&mut bob, remote_op).ok_or("catch-up missing at bob")?;
+        assert_eq!(op, expected);
+        bob_board.apply_remote(op);
+    }
+    for expected in bob_before_join {
+        let op = wait_for(&mut alice, remote_op).ok_or("catch-up missing at alice")?;
+        assert_eq!(op, expected);
+        alice_board.apply_remote(op);
+    }
+    assert_eq!(
+        alice_board.board().state_hash(),
+        bob_board.board().state_hash()
+    );
+    assert_eq!(bob_board.board().page_count(), 2);
+    assert_eq!(bob_board.board().visible().count(), 1);
+    // Live erase and drawing use the same path as catch-up, in both directions.
+    bob_board.erase_touched(origin, REACH);
+    for op in bob_board.take_local_ops() {
+        bob.send(NetCommand::Publish(op.clone()));
+        let received = wait_for(&mut alice, remote_op).ok_or("live erase missing")?;
+        assert_eq!(received, op);
+        alice_board.apply_remote(received);
+    }
+    alice_board.add_stroke(&[origin], RED, WIDTH)?;
+    for op in alice_board.take_local_ops() {
+        alice.send(NetCommand::Publish(op.clone()));
+        let received = wait_for(&mut bob, remote_op).ok_or("live drawing missing")?;
+        assert_eq!(received, op);
+        bob_board.apply_remote(received);
+    }
+    assert_eq!(
+        alice_board.board().state_hash(),
+        bob_board.board().state_hash()
+    );
+    assert_eq!(bob_board.board().visible().count(), 1);
     alice.stop()?;
     bob.stop()?;
     Ok(())

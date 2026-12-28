@@ -2,7 +2,7 @@
 
 use egui::{Pos2, Vec2};
 use proptest::prelude::*;
-use wb_app::camera::{AffineCamera, Camera};
+use wb_app::camera::AffineCamera;
 use wb_app::config::{MAX_ZOOM, MIN_ZOOM};
 use wb_core::{Aabb, WorldPos};
 

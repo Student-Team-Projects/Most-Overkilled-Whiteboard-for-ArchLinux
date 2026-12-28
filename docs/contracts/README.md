@@ -31,11 +31,11 @@ until a second exists (ADR 0038); they add no seam traits.
 - `Time` — injected millisecond time; drivers provide it and it is never read from the OS.
 - `Outgoing` — sans-IO destination peer and message.
 
-Wire types (`wb-net`, they hold its `SyncMsg` and `DiscoveryMsg`):
+Wire types (`wb-net`, discovery payloads are generic):
 
 - `Packet` — wire magic, version, and body.
 - `Body` — either a discovery message or a board id paired with a `BoardMsg`.
-- `BoardMsg` — either an operation or a sync message.
+- `BoardMsg` — one operation, for live broadcast or full-log catch-up (ADR 0035).
 
 Wire packets use postcard enums. The `WBRD` magic and version are checked before postcard decodes
 the rest; version 1 is the initial format and every wire change, including the stroke codec, bumps

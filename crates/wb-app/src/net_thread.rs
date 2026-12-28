@@ -21,7 +21,7 @@ use crate::config::{
 };
 use crate::net_queues::{EventBacklog, Outbox};
 
-type Link = Libp2pLink<Vec<u8>, Vec<u8>>;
+type Link = Libp2pLink<Vec<u8>>;
 
 /// What the app asks of the network thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -331,7 +331,7 @@ impl NetThread {
                     if started_tx.send(Ok((now, link.local_peer_id()))).is_err() {
                         return;
                     }
-                    let mut sync = BoardSync::new(board);
+                    let mut sync = BoardSync::new(board, link.local_peer_id());
                     log::info!(
                         "listening on port {} as {:?}",
                         link.listen_addr().port(),
@@ -427,26 +427,7 @@ fn advertise(link: &mut Link, ip: Option<IpAddr>) {
 /// when it changes, and a new remote op.
 fn sync_link_event(sync: &mut BoardSync, event: LinkEvent) -> Vec<NetEvent> {
     let peers_before = sync.peer_count();
-    let op = match event {
-        LinkEvent::PeerUp(peer) => {
-            log::debug!("{peer:?} connected, greeting it");
-            sync.peer_up(peer);
-            None
-        }
-        LinkEvent::PeerDown(peer) => {
-            log::debug!("{peer:?} disconnected");
-            sync.peer_down(peer);
-            None
-        }
-        LinkEvent::Received(peer, bytes) => {
-            let op = sync.receive(peer, &bytes);
-            match &op {
-                Some(op) => log::debug!("new op from {peer:?}: {}", op_kind(op)),
-                None => log::debug!("{} bytes from {peer:?}: no new op", bytes.len()),
-            }
-            op
-        }
-    };
+    let op = sync.on_link_event(event);
     let mut events = Vec::new();
     if sync.peer_count() != peers_before {
         log::info!("{} peers of this board", sync.peer_count());

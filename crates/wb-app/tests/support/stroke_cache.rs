@@ -1,4 +1,4 @@
-//! Strokes, sessions and an instrumented codec for the `StrokeCache` tests.
+//! Strokes, sessions and an instrumented codec for the `DecodeAll` tests.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -39,52 +39,36 @@ impl StrokeCodec for CountingCodec {
     }
 }
 
-/// Test strokes, numbered by author sequence.
-pub trait StrokeExt: Sized {
-    /// Stroke number `seq` holding `points` as they are, within `bbox`.
-    fn numbered(seq: u64, points: EncodedPoints, bbox: Aabb) -> Self;
-    /// Stroke number `seq` through `points`, encoded by `Raw` as one piece; `None` if they need
-    /// more than one.
-    fn through(seq: u64, points: &[WorldPos]) -> Option<Self>;
-}
-
-impl StrokeExt for Stroke {
-    fn numbered(seq: u64, points: EncodedPoints, bbox: Aabb) -> Self {
-        Stroke {
-            id: StrokeId::new(AUTHOR, seq),
-            lamport: Lamport(seq),
-            color: COLOR,
-            width: WIDTH,
-            bbox,
-            points,
-        }
-    }
-
-    fn through(seq: u64, points: &[WorldPos]) -> Option<Self> {
-        let [piece] = <[_; 1]>::try_from(Raw.encode(points, BUDGET).ok()?).ok()?;
-        Some(Self::numbered(seq, piece, Aabb::around(points)))
+/// Stroke number `seq` holding `points` as they are, within `bbox`.
+pub fn numbered_stroke(seq: u64, points: EncodedPoints, bbox: Aabb) -> Stroke {
+    Stroke {
+        id: StrokeId::new(AUTHOR, seq),
+        lamport: Lamport(seq),
+        color: COLOR,
+        width: WIDTH,
+        bbox,
+        points,
     }
 }
 
-/// Boxes around test points.
-pub trait AabbExt {
-    /// The smallest box holding every point of `points`; the origin for none.
-    fn around(points: &[WorldPos]) -> Self;
+/// Stroke number `seq` through `points`, encoded as one piece, or `None` if they need more.
+pub fn stroke_through(seq: u64, points: &[WorldPos]) -> Option<Stroke> {
+    let [piece] = <[_; 1]>::try_from(Raw.encode(points, BUDGET).ok()?).ok()?;
+    Some(numbered_stroke(seq, piece, bounds(points)))
 }
 
-impl AabbExt for Aabb {
-    fn around(points: &[WorldPos]) -> Self {
-        let origin = WorldPos::new(0, 0);
-        let Some((&first, rest)) = points.split_first() else {
-            return Aabb::new(origin, origin);
-        };
-        rest.iter().fold(Aabb::new(first, first), |bbox, p| {
-            Aabb::new(
-                WorldPos::new(bbox.min.x.min(p.x), bbox.min.y.min(p.y)),
-                WorldPos::new(bbox.max.x.max(p.x), bbox.max.y.max(p.y)),
-            )
-        })
-    }
+/// The smallest box holding every point, or the origin for none.
+fn bounds(points: &[WorldPos]) -> Aabb {
+    let origin = WorldPos::new(0, 0);
+    let Some((&first, rest)) = points.split_first() else {
+        return Aabb::new(origin, origin);
+    };
+    rest.iter().fold(Aabb::new(first, first), |bbox, p| {
+        Aabb::new(
+            WorldPos::new(bbox.min.x.min(p.x), bbox.min.y.min(p.y)),
+            WorldPos::new(bbox.max.x.max(p.x), bbox.max.y.max(p.y)),
+        )
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -99,7 +83,7 @@ fn position() -> impl Strategy<Value = WorldPos> {
 }
 
 fn area() -> impl Strategy<Value = Aabb> {
-    (position(), position()).prop_map(|(a, b)| Aabb::around(&[a, b]))
+    (position(), position()).prop_map(|(a, b)| bounds(&[a, b]))
 }
 
 /// Distinct strokes spread over the area sessions look at, mostly well formed; some hold
@@ -107,14 +91,14 @@ fn area() -> impl Strategy<Value = Aabb> {
 pub fn board() -> impl Strategy<Value = Vec<Stroke>> {
     let stroke = prop_oneof![
         9 => prop::collection::vec(position(), 0..MAX_POINTS)
-            .prop_filter_map("fits one piece", |points| Stroke::through(0, &points)),
+            .prop_filter_map("fits one piece", |points| stroke_through(0, &points)),
         1 => (prop::collection::vec(any::<u8>(), 0..JUNK_LEN), area())
-            .prop_map(|(junk, bbox)| Stroke::numbered(0, EncodedPoints(junk), bbox)),
+            .prop_map(|(junk, bbox)| numbered_stroke(0, EncodedPoints(junk), bbox)),
     ];
     prop::collection::vec(stroke, 1..=POOL).prop_map(|strokes| {
         (0..)
             .zip(strokes)
-            .map(|(seq, stroke)| Stroke::numbered(seq, stroke.points, stroke.bbox))
+            .map(|(seq, stroke)| numbered_stroke(seq, stroke.points, stroke.bbox))
             .collect()
     })
 }

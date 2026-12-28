@@ -3,9 +3,9 @@
 //! and strokes and add-page ops reach a few pages, gaps between them included.
 
 use proptest::prelude::*;
-use wb_core::{Op, OpId};
+use wb_core::Op;
 
-use super::{OpExt, OpIdExt};
+use super::{OpExt, universe_id};
 use crate::support::config::{LAMPORTS, PAGE_PITCH, PAGES, TARGETS, UNIVERSE};
 
 /// A universe of ops, in id order.
@@ -15,10 +15,10 @@ pub fn ops() -> impl Strategy<Value = Vec<Op>> {
         (0u64..)
             .zip(specs)
             .map(|(i, (kind, lamport, target, page, below_top))| {
-                let id = OpId::universe(i);
+                let id = universe_id(i);
                 match kind {
                     0 => Op::stroke_down_to(id, lamport, i64::from(page) * PAGE_PITCH + below_top),
-                    1 => Op::erasure(id, OpId::universe(target)),
+                    1 => Op::erasure(id, universe_id(target)),
                     _ => Op::page_add(id, page),
                 }
             })

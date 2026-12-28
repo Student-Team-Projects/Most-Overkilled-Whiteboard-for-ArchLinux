@@ -23,8 +23,6 @@ pub const JUNK_LEN: usize = 32;
 /// At most this many steps in one generated session.
 pub const MAX_STEPS: usize = 128;
 
-/// Zoom of every test camera that does not test zoom.
-pub const OPENING_ZOOM: f32 = 1.0;
 /// One pixel at zoom 1, in world units.
 pub const ONE_WORLD_PIXEL: u32 = 16;
 /// Size of the off-screen canvas, in screen pixels.
@@ -70,8 +68,6 @@ pub const NET_LISTEN: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
 /// Startup time delivered to link maintenance.
 pub const NET_CLOCK_FIRST: u64 = 41;
-/// Final clock value after testing saturation.
-pub const NET_CLOCK_LAST: u64 = u64::MAX;
 /// Clock inputs covering backward steps and saturation.
 pub const NET_CLOCK_SAMPLES: [u64; 6] = [41, 39, 57, u64::MAX, 0, u64::MAX - 1];
 /// Independently specified monotonic output for the clock inputs.

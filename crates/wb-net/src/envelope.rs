@@ -7,21 +7,21 @@ use wb_core::{BoardId, Op};
 
 use crate::config::{MAGIC, MAX_DATAGRAM, VERSION};
 
-/// One datagram's content, generic over the discovery message `D` and the sync message `S`.
+/// One datagram's content, generic over the discovery message `D`.
 ///
 /// On the wire it is `MAGIC`, then `VERSION` as one byte, then `body` in postcard. Magic and
 /// version are not fields: `encode` always writes this build's values and `decode` accepts no
 /// others.
 ///
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Packet<D, S> {
+pub struct Packet<D> {
     /// What the datagram carries.
-    pub body: Body<D, S>,
+    pub body: Body<D>,
 }
 
 /// What a datagram carries: discovery traffic, or a message for one board.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Body<D, S> {
+pub enum Body<D> {
     /// Discovery traffic; it belongs to no board.
     Discovery(D),
     /// A message for the board `board`; peers on other boards drop it.
@@ -29,17 +29,15 @@ pub enum Body<D, S> {
         /// The board the message is for.
         board: BoardId,
         /// The message.
-        msg: BoardMsg<S>,
+        msg: BoardMsg,
     },
 }
 
-/// A message for one board: a single op, or anti-entropy traffic.
+/// A message for one board: a single op used for live broadcast and full-log catch-up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BoardMsg<S> {
-    /// One board op, as broadcast after a local change.
+pub enum BoardMsg {
+    /// One board op, for live broadcast or full-log catch-up.
     Op(Op),
-    /// Anti-entropy traffic.
-    Sync(S),
 }
 
 /// Why `Packet::encode` produced no datagram.
@@ -117,15 +115,15 @@ impl Reject {
     }
 }
 
-impl<D, S> Packet<D, S> {
+impl<D> Packet<D> {
     /// Wraps `body` in a packet.
     #[must_use]
-    pub const fn new(body: Body<D, S>) -> Self {
+    pub const fn new(body: Body<D>) -> Self {
         Self { body }
     }
 }
 
-impl<D: Serialize, S: Serialize> Packet<D, S> {
+impl<D: Serialize> Packet<D> {
     /// The datagram bytes: header, then the body in postcard.
     ///
     /// # Errors
@@ -143,7 +141,7 @@ impl<D: Serialize, S: Serialize> Packet<D, S> {
     }
 }
 
-impl<D: DeserializeOwned, S: DeserializeOwned> Packet<D, S> {
+impl<D: DeserializeOwned> Packet<D> {
     /// Reads a datagram: magic first, then version, and only then the body.
     ///
     /// Never panics, whatever the bytes.

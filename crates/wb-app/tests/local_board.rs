@@ -1,6 +1,6 @@
-//! `LocalBoard`: strokes in through the codec, out through the eraser.
+//! `SimpleLocalBoard`: strokes in through the codec, out through the eraser.
 
-use wb_app::local_board::{LocalBoard, SimpleLocalBoard, StrokeAdmission};
+use wb_app::local_board::{SimpleLocalBoard, StrokeAdmission};
 use wb_core::{Aabb, Board, CodecError, Op, Raw, Stroke, StrokeCodec, WorldPos};
 
 use crate::support::config::{

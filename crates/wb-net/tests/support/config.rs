@@ -35,7 +35,7 @@ pub const OTHER: BoardId = BoardId([2; 8]);
 /// Random inbox runs feed at most this many datagrams.
 pub const MAX_DATAGRAMS: usize = 32;
 
-/// Generated stroke points and sync payloads have at most this many bytes, so every generated
+/// Generated stroke points and discovery payloads have at most this many bytes, so every generated
 /// packet fits in one datagram.
 pub const MAX_PAYLOAD: usize = 64;
 
@@ -142,11 +142,6 @@ pub const KADEMLIA_RETRY_WINDOW: std::time::Duration = std::time::Duration::from
 /// Maximum observation window for the retried bootstrap dial.
 pub const BOOTSTRAP_RETRY_OBSERVATION: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Completed raw-peer streams waiting for a consumer.
-pub const RAW_STREAM_CAPACITY: usize = 1;
-/// Pending raw-peer disconnect commands.
-pub const RAW_COMMAND_CAPACITY: usize = 1;
-
 /// A Wi-Fi interface address on a home LAN.
 pub const WIFI: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 83, 209));
 /// A Docker bridge address, also up on the machine.
@@ -168,3 +163,6 @@ pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
 pub const CAROL: wb_core::PeerId = wb_core::PeerId(3);
 /// Packets a test send queue takes before it reports full.
 pub const SEND_QUEUE: usize = 4;
+
+/// Large enough to require many ordinary op envelopes for full-log catch-up.
+pub const LARGE_LOG_OPS: u32 = 256;

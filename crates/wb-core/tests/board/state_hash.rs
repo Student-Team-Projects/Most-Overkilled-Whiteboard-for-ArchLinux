@@ -1,8 +1,8 @@
 //! Exact state hash values of `TombstoneBoard`.
 
-use wb_core::{Board, Op, OpId, TombstoneBoard};
+use wb_core::{Board, Op, TombstoneBoard};
 
-use crate::support::board::{BoardExt, OpExt, OpIdExt};
+use crate::support::board::{BoardExt, OpExt, op_id};
 
 /// Peers compare these values, so byte order, item kinds and the XXH3 variant are pinned. The
 /// expected values come from the reference xxHash (Python `xxhash.xxh3_128`) over
@@ -15,8 +15,8 @@ fn state_hash_values_are_stable() {
     const ONE_PAGE: u128 = 0x3338_07a4_bcf9_5873_7d11_7dfd_daa8_cb46;
     const THREE_PAGES: u128 = 0xaf4c_c30b_3fd6_b5c9_e45b_f2c1_b2f8_6bce;
     let ops = [
-        Op::stroke(OpId::of(1, 2), 0),
-        Op::erasure(OpId::of(5, 5), OpId::of(1, 2)),
+        Op::stroke(op_id(1, 2), 0),
+        Op::erasure(op_id(5, 5), op_id(1, 2)),
     ];
     assert_eq!(TombstoneBoard::new().state_hash(), ONE_PAGE);
     assert_eq!(
@@ -31,13 +31,13 @@ fn state_hash_values_are_stable() {
         TombstoneBoard::of(&ops).state_hash(),
         ADDED.wrapping_add(TOMBSTONED).wrapping_add(ONE_PAGE)
     );
-    let three_pages = [Op::page_add(OpId::of(0, 0), 3)];
+    let three_pages = [Op::page_add(op_id(0, 0), 3)];
     assert_eq!(TombstoneBoard::of(&three_pages).state_hash(), THREE_PAGES);
 }
 
 #[test]
 fn state_hash_tells_ids_apart() {
-    let hash = |peer, seq| TombstoneBoard::of(&[Op::stroke(OpId::of(peer, seq), 0)]).state_hash();
+    let hash = |peer, seq| TombstoneBoard::of(&[Op::stroke(op_id(peer, seq), 0)]).state_hash();
     let base = hash(1, 2);
     assert_ne!(base, hash(9, 2), "peer");
     assert_ne!(base, hash(1, 9), "seq");

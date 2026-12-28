@@ -3,13 +3,11 @@
 use egui::{Painter, Response, Sense, StrokeKind, Vec2};
 use wb_core::{Aabb, Board, Intersects, Page};
 
-use crate::camera::Camera;
 use crate::config::{
     BACKGROUND_BEHIND_PAGE, ERASER_OUTLINE, ERASER_RADIUS_ON_SCREEN_PX, PAGE_COLOR,
     PRINTABLE_AREA_OUTLINE,
 };
 use crate::controller::{CanvasInput, PageStackController};
-use crate::local_board::LocalBoard;
 use crate::model::Model;
 use crate::stroke_renderer::Naive;
 use crate::tool::Tool;

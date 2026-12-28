@@ -1,10 +1,9 @@
 //! The controller: pointer and scroll input on the page stack, toolbar commands.
 
 use egui::{Pos2, Rect, Vec2};
-use wb_app::camera::{AffineCamera, Camera};
+use wb_app::camera::AffineCamera;
 use wb_app::config::SPACE_AROUND_PAGE_PX;
-use wb_app::controller::{CanvasInput, Command, Controller, PageStackController};
-use wb_app::local_board::LocalBoard;
+use wb_app::controller::{CanvasInput, Command, PageStackController};
 use wb_app::model::Model;
 use wb_app::tool::Tool;
 use wb_core::{Aabb, Board, Page, Raw, StrokeCodec, WorldPos};

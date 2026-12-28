@@ -1,21 +1,21 @@
-//! `Camera` behaviour beyond the contract suite.
+//! `AffineCamera` behaviour beyond the contract suite.
 
 use egui::{Pos2, Rect};
-use wb_app::camera::{AffineCamera, Camera};
+use wb_app::camera::AffineCamera;
 use wb_app::config::SPACE_AROUND_PAGE_PX;
 use wb_core::Page;
 use wb_core::WorldPos;
 
 use crate::support::config::{
-    ANCHOR_TOLERANCE_PX, HEIGHT_LIMITED_VIEWPORT, ONE_WORLD_PIXEL, OPENING_ZOOM, VIEWPORT,
+    ANCHOR_TOLERANCE_PX, HEIGHT_LIMITED_VIEWPORT, ONE_WORLD_PIXEL, VIEWPORT,
 };
 
 #[test]
 fn non_finite_zoom_factor_leaves_zoom_unchanged() {
-    let mut camera = AffineCamera::new(WorldPos::new(0, 0), Pos2::ZERO, OPENING_ZOOM);
+    let mut camera = AffineCamera::new(WorldPos::new(0, 0), Pos2::ZERO, 1.0);
     camera.zoom_at(Pos2::ZERO, f32::NAN);
     camera.zoom_at(Pos2::ZERO, f32::INFINITY);
-    assert!((camera.zoom() - OPENING_ZOOM).abs() < f32::EPSILON);
+    assert!((camera.zoom() - 1.0).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn one_world_pixel_is_zoom_screen_pixels_and_back() {
 #[test]
 fn round_trip_is_exact_at_the_edge_of_the_world() {
     let far = WorldPos::new(i64::MAX - 1_000, i64::MIN + 1_000);
-    let camera = AffineCamera::new(far, Pos2::new(400.0, 300.0), OPENING_ZOOM);
+    let camera = AffineCamera::new(far, Pos2::new(400.0, 300.0), 1.0);
     let nearby = WorldPos::new(far.x - 160, far.y + 320);
     assert_eq!(
         camera.screen_to_world(camera.world_to_screen(nearby)),
