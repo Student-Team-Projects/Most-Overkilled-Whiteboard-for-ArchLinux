@@ -20,6 +20,7 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | **Merge** | union of strokes and of tombstones; order and duplicates don't matter |
 | **MVP** | See `docs/roadmap.md` (ADR 0019) |
 | **Multiaddr** | a structured address that describes how to reach a network peer |
+| **Notice** | a short message in the window's bottom-right corner, shown for a few seconds: peers that connected or left, a lost connection, a problem, or the result of an action such as a PDF export |
 | **Oracle** | the layer-0 impl that fast impls are tested against |
 | **Page** | an A4 rectangle in world units; MVP drawing happens only on pages (ADR 0019); pages are board state (ADR 0027) |
 | **Peer** | one running app instance; first eight bytes, big-endian, of SHA-256(libp2p PeerId bytes) per run (ADR 0032) |

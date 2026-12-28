@@ -7,6 +7,7 @@ pub mod config;
 pub mod controller;
 pub mod export_dialog;
 pub mod model;
+pub mod notices;
 pub mod start_menu;
 pub mod stroke_renderer;
 pub mod tool;

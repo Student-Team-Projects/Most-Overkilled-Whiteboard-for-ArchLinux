@@ -87,3 +87,12 @@ pub const EXPORT_DIALOG_WIDTH_PX: f32 = 480.0;
 pub const EXPORT_DIALOG_FIELD_WIDTH_PX: f32 = 420.0;
 /// Start of the file name the PDF export dialog suggests; the session code and `.pdf` follow.
 pub const PDF_FILE_NAME_PREFIX: &str = "whiteboard-";
+
+/// How long a notice stays on screen, in seconds.
+pub const NOTICE_SECONDS: f64 = 6.0;
+/// Most notices on screen at once; older ones give way to newer ones.
+pub const NOTICE_LIMIT: usize = 4;
+/// How long a join may find nobody before a notice says it is still looking, in seconds.
+pub const JOIN_QUIET_SECONDS: f64 = 20.0;
+/// Space between the notices and the bottom-right corner of the window, in screen pixels.
+pub const NOTICE_MARGIN_PX: f32 = 12.0;

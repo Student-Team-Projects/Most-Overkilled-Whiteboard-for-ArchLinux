@@ -106,7 +106,10 @@ fn export_writes_the_chosen_pages_to_the_typed_path() {
     let mut dialog = ExportDialog::new(path.display().to_string());
     "2".clone_into(&mut dialog.pages);
 
-    assert!(dialog.export(backend.view()));
+    assert_eq!(
+        dialog.export(backend.view()),
+        Some(format!("Exported 1 page to {}", path.display()))
+    );
 
     let written = std::fs::read(&path).expect("written");
     let _ = std::fs::remove_file(&path);
@@ -118,13 +121,28 @@ fn export_writes_the_chosen_pages_to_the_typed_path() {
 }
 
 #[test]
+fn the_export_message_counts_every_page_written() {
+    let mut backend = backend_with_pages(3);
+    let path = temp_pdf("dialog-export-all");
+    let mut dialog = ExportDialog::new(path.display().to_string());
+
+    let message = dialog.export(backend.view());
+
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        message,
+        Some(format!("Exported 3 pages to {}", path.display()))
+    );
+}
+
+#[test]
 fn export_of_a_wrong_page_list_writes_nothing_and_says_why() {
     let mut backend = backend_with_pages(2);
     let path = temp_pdf("dialog-wrong-pages");
     let mut dialog = ExportDialog::new(path.display().to_string());
     "3".clone_into(&mut dialog.pages);
 
-    assert!(!dialog.export(backend.view()));
+    assert_eq!(dialog.export(backend.view()), None);
 
     assert!(!path.exists());
     let expected = PageListError::NoSuchPage { page: 3, count: 2 }.to_string();
@@ -139,7 +157,7 @@ fn export_to_a_path_it_cannot_write_says_why() {
         .join("board.pdf");
     let mut dialog = ExportDialog::new(path.display().to_string());
 
-    assert!(!dialog.export(backend.view()));
+    assert_eq!(dialog.export(backend.view()), None);
 
     assert!(dialog.problem().is_some());
 }

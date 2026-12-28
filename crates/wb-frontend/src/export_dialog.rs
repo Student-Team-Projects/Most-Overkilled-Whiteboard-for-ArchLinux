@@ -81,19 +81,29 @@ impl ExportDialog {
         Ok(pages)
     }
 
-    /// Writes the chosen pages of `view` as a PDF to `path` and returns whether it was written.
-    /// When the page list is wrong or the file cannot be written, nothing is written and
-    /// [`problem`](Self::problem) says why.
-    pub fn export(&mut self, view: BoardView<'_>) -> bool {
+    /// Writes the chosen pages of `view` as a PDF to `path` and returns a message saying how many
+    /// pages went where. When the page list is wrong or the file cannot be written, nothing is
+    /// written, `None` is returned and [`problem`](Self::problem) says why.
+    pub fn export(&mut self, view: BoardView<'_>) -> Option<String> {
         let result = self
             .chosen(view.board.page_count())
             .map_err(|error| error.to_string())
             .and_then(|pages| {
                 files::write_pdf(view, &pages, Path::new(&self.path))
+                    .map(|()| pages.len())
                     .map_err(|error| format!("Cannot write {}: {error}", self.path))
             });
-        self.problem = result.err();
-        self.problem.is_none()
+        match result {
+            Ok(written) => {
+                self.problem = None;
+                let pages = if written == 1 { "page" } else { "pages" };
+                Some(format!("Exported {written} {pages} to {}", self.path))
+            }
+            Err(problem) => {
+                self.problem = Some(problem);
+                None
+            }
+        }
     }
 
     /// Why the last export failed; `None` before any export and after one that worked.

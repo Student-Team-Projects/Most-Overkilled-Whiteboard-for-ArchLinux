@@ -8,6 +8,7 @@ use crate::config::{
 use crate::controller::PageStackController;
 use crate::export_dialog::ExportDialog;
 use crate::model::Model;
+use crate::notices::{NoticeKind, Notices};
 use crate::start_menu::StartMenu;
 use crate::view;
 use crate::view::action_bar::BarAction;
@@ -50,15 +51,22 @@ struct BoardScreen {
     model: Model,
     controller: PageStackController,
     export: Option<ExportDialog>,
+    notices: Notices,
 }
 
 impl BoardScreen {
     /// Opens the backend and repaints the window whenever its network thread has an event.
     fn new(session: StartChoice, ui: egui::Context) -> Self {
+        let notices = Notices::for_session(
+            session.session_code().as_str(),
+            matches!(session, StartChoice::Join(_)),
+            ui.input(|input| input.time),
+        );
         Self {
             model: Model::new(Backend::open(session, move || ui.request_repaint())),
             controller: PageStackController::default(),
             export: None,
+            notices,
         }
     }
 
@@ -66,8 +74,10 @@ impl BoardScreen {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) -> bool {
         self.model.backend.poll();
         self.model.finish_waiting_stroke();
+        let now = ui.input(|input| input.time);
         let mut status = self.model.backend.status();
         status.edits_paused |= self.model.is_stroke_waiting();
+        self.notices.observe(status.peers, status.problem, now);
         let bar_action = egui::Panel::top("actions")
             .show(ui, |ui| view::action_bar::show(ui, &status))
             .inner;
@@ -93,12 +103,16 @@ impl BoardScreen {
             self.controller.handle_canvas_input(&mut self.model, &input);
             canvas.paint(&mut self.model);
         });
-        self.show_export_dialog(ui.ctx());
+        self.show_export_dialog(ui.ctx(), now);
+        view::notices::show(ui.ctx(), self.notices.showing(now));
         self.model.backend.publish();
-        if let Some(after) = self
+        let retry = self
             .model
             .backend
-            .retry_after(self.model.is_stroke_waiting())
+            .retry_after(self.model.is_stroke_waiting());
+        for after in [retry, self.notices.next_change_in(now)]
+            .into_iter()
+            .flatten()
         {
             ui.ctx().request_repaint_after(after);
         }
@@ -117,13 +131,20 @@ impl BoardScreen {
         self.export = Some(ExportDialog::new(path.display().to_string()));
     }
 
-    /// Shows the export dialog if it is open; closes it after a cancel or a successful export.
-    fn show_export_dialog(&mut self, context: &egui::Context) {
+    /// Shows the export dialog if it is open; closes it after a cancel or a successful export,
+    /// which also posts a notice saying where the pages went.
+    fn show_export_dialog(&mut self, context: &egui::Context, now: f64) {
         let Some(dialog) = &mut self.export else {
             return;
         };
         let close = match view::export_dialog::show(context, dialog) {
-            Some(ExportAction::Export) => dialog.export(self.model.backend.view()),
+            Some(ExportAction::Export) => match dialog.export(self.model.backend.view()) {
+                Some(exported) => {
+                    self.notices.post(NoticeKind::Info, exported, now);
+                    true
+                }
+                None => false,
+            },
             Some(ExportAction::Cancel) => true,
             None => false,
         };

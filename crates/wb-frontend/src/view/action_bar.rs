@@ -53,7 +53,7 @@ pub fn show(ui: &mut egui::Ui, status: &SessionStatus) -> Option<BarAction> {
             copyable(ui, "Code:", status.code.as_str(), "Copy the session code");
             ui.label(format!("Peers: {}", status.peers));
             if status.edits_paused {
-                ui.label("Sending… new edits wait");
+                ui.colored_label(ui.visuals().warn_fg_color, "Sending… new edits wait");
             }
             if let Some(problem) = status.problem {
                 ui.colored_label(ui.visuals().error_fg_color, problem);
