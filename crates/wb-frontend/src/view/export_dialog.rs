@@ -2,7 +2,7 @@
 
 use egui::{Grid, Id, Modal, TextEdit};
 
-use crate::config::EXPORT_DIALOG_FIELD_WIDTH_PX;
+use crate::config::{EXPORT_DIALOG_FIELD_WIDTH_PX, EXPORT_DIALOG_WIDTH_PX};
 use crate::export_dialog::ExportDialog;
 
 /// What the user asked of the dialog this frame.
@@ -18,7 +18,9 @@ pub enum ExportAction {
 /// Edits only the page list and the path; exporting is left to the caller.
 pub fn show(context: &egui::Context, dialog: &mut ExportDialog) -> Option<ExportAction> {
     let modal = Modal::new(Id::new("export_pdf")).show(context, |ui| {
+        ui.set_width(EXPORT_DIALOG_WIDTH_PX);
         ui.heading("Export to PDF");
+        ui.label("Pages: numbers and ranges a-b, separated by commas. Blank exports every page.");
         Grid::new("export_pdf_fields")
             .num_columns(2)
             .show(ui, |ui| {

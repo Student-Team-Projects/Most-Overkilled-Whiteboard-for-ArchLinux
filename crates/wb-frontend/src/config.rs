@@ -81,7 +81,9 @@ pub const COLOR_SWATCH_OUTLINE: Stroke = Stroke {
 /// Space left and right of the line drawn on a width preset button, in screen pixels.
 pub const STROKE_WIDTH_PREVIEW_INSET_PX: f32 = 8.0;
 
+/// Width of the PDF export dialog's content, in screen pixels.
+pub const EXPORT_DIALOG_WIDTH_PX: f32 = 480.0;
 /// Width of the page list and file path fields in the PDF export dialog, in screen pixels.
-pub const EXPORT_DIALOG_FIELD_WIDTH_PX: f32 = 360.0;
+pub const EXPORT_DIALOG_FIELD_WIDTH_PX: f32 = 420.0;
 /// Start of the file name the PDF export dialog suggests; the session code and `.pdf` follow.
 pub const PDF_FILE_NAME_PREFIX: &str = "whiteboard-";
