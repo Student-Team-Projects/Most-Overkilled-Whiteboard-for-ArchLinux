@@ -1,6 +1,6 @@
 //! The desktop window and its board screens.
 
-use crate::config::{INITIAL_WINDOW_SIZE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS};
+use crate::config::{APP_ID, INITIAL_WINDOW_SIZE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS};
 use crate::controller::PageStackController;
 use crate::model::Model;
 use crate::start_menu::StartMenu;
@@ -112,7 +112,9 @@ pub fn run() -> Result<(), RunError> {
     eframe::run_native(
         "Most Overkilled Whiteboard",
         eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default().with_inner_size(INITIAL_WINDOW_SIZE),
+            viewport: egui::ViewportBuilder::default()
+                .with_app_id(APP_ID)
+                .with_inner_size(INITIAL_WINDOW_SIZE),
             ..Default::default()
         },
         Box::new(|creation_context| {
