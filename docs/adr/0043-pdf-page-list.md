@@ -13,5 +13,10 @@ Status: proposed · 2026-12-28 · T32 (#69) · amends ADR 0027 (export dialog)
   explanation. Exporting everything by default is what a user usually wants.
 - **Consequences:** "has something drawn" no longer decides anything; ADR 0027's rendering rules
   for the PDF stay as they are.
+- **Writing the file:** the dialog asks once before it replaces an existing file, and the PDF is
+  written to a new file in the same folder that replaces the old one only when complete, so a
+  failed export never loses the old file. The export runs on the window thread: a 20 000-stroke
+  board builds in about 0.14 s in a release build. The frontend reaches it through
+  `files::write_pdf`, now on the backend contract's frontend boundary.
 - **`wb-core` API:** `Page::UNITS_PER_POINT` (16) is public, so the PDF takes each page's size in
   points from `Page::bounds` instead of repeating 842 × 595; page geometry has one source.

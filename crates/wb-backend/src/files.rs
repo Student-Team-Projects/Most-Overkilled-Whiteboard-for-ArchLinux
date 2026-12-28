@@ -1,18 +1,30 @@
 //! Save, load, and PDF operations for whiteboard boards.
 
-use std::{collections::BTreeSet, io, path::Path};
+use std::{
+    collections::BTreeSet,
+    fs::Permissions,
+    io::{self, Write},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+};
 
 use pdf_writer::types::{LineCapStyle, LineJoinStyle};
 use pdf_writer::{Content, Pdf, Rect, Ref};
 use wb_core::{Board, Intersects, Page, Rgba, Stroke, StrokePoints, WorldPos};
 
 use crate::board::BoardView;
+use crate::config::NEW_FILE_MODE;
 
-/// A vector PDF of `pages`, top to bottom: one PDF
-/// page per board page, of the board page's size in points (landscape A4, 842 × 595 pt), holding
-/// the visible strokes that reach it, bottom first, in their colour, with width in points equal to
-/// world width / [`Page::UNITS_PER_POINT`] and round caps and joins, clipped to the page. Strokes
-/// whose points do not decode are left out.
+/// A vector PDF of `pages`, top to bottom: one PDF page per board page, of the board page's size
+/// in points (landscape A4, 842 × 595 pt), holding the visible strokes that reach it, bottom
+/// first, in their colour, with width in points equal to world width / [`Page::UNITS_PER_POINT`]
+/// and round caps and joins, clipped to the page. Strokes whose points do not decode are left
+/// out. Colours are opaque: alpha is not written (opacity is
+/// open, ADR 0028).
+///
+/// Every page in `pages` is written, also one past the board's last page, which comes out blank.
+/// An empty `pages` gives a PDF without pages, which viewers may refuse; the export dialog always
+/// chooses at least one page.
 ///
 /// See also: ADR 0027.
 #[must_use]
@@ -43,13 +55,27 @@ pub fn pdf(mut view: BoardView<'_>, pages: &BTreeSet<Page>) -> Vec<u8> {
     pdf.finish()
 }
 
-/// Writes [`pdf`] of `pages` to `path`, replacing any file there.
+/// Writes [`pdf`] of `pages` to `path`, replacing any file there. The PDF goes to a new file in
+/// the same folder, which takes the place of the old one only once it is completely written, so
+/// the old file is never cut short. Blocks until the file is written.
 ///
 /// # Errors
 ///
-/// The file system's error if `path` cannot be written.
+/// The file system's error if `path` cannot be written; a file already at `path` is then
+/// unchanged and no new file is left behind.
 pub fn write_pdf(view: BoardView<'_>, pages: &BTreeSet<Page>, path: &Path) -> io::Result<()> {
-    std::fs::write(path, pdf(view, pages))
+    let bytes = pdf(view, pages);
+    let folder = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let mut file = tempfile::Builder::new()
+        .permissions(Permissions::from_mode(NEW_FILE_MODE))
+        .tempfile_in(folder)?;
+    file.write_all(&bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
 }
 
 fn page_content(view: &mut BoardView<'_>, page: Page, to_page: &PagePoints) -> Vec<u8> {

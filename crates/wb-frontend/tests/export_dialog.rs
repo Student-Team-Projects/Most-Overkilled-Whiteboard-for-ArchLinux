@@ -143,3 +143,80 @@ fn export_to_a_path_it_cannot_write_says_why() {
 
     assert!(dialog.problem().is_some());
 }
+
+#[test]
+fn export_over_an_existing_file_asks_once_then_replaces_it() {
+    let mut backend = backend_with_pages(1);
+    let path = temp_pdf("dialog-replace");
+    std::fs::write(&path, b"old").expect("old file");
+    let mut dialog = ExportDialog::new(path.display().to_string());
+
+    assert!(!dialog.export(backend.view()));
+    let kept = std::fs::read(&path).expect("readable");
+    let asked = dialog.asks_to_replace();
+    let question = dialog.replace_question();
+    let problem = dialog.problem().map(str::to_owned);
+    let replaced = dialog.export(backend.view());
+    let written = std::fs::read(&path).expect("readable");
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(kept, b"old");
+    assert!(asked);
+    assert_eq!(problem, None);
+    assert_eq!(
+        question,
+        Some(format!(
+            "{} already exists. Press Replace to overwrite it.",
+            path.display()
+        ))
+    );
+    assert!(replaced);
+    assert_eq!(
+        written,
+        wb_backend::files::pdf(backend.view(), &BTreeSet::from([Page(0)]))
+    );
+    assert!(!dialog.asks_to_replace());
+}
+
+#[test]
+fn a_changed_path_is_asked_about_again() {
+    let mut backend = backend_with_pages(1);
+    let first = temp_pdf("dialog-replace-first");
+    let second = temp_pdf("dialog-replace-second");
+    for path in [&first, &second] {
+        std::fs::write(path, b"old").expect("old file");
+    }
+    let mut dialog = ExportDialog::new(first.display().to_string());
+
+    assert!(!dialog.export(backend.view()));
+    second.display().to_string().clone_into(&mut dialog.path);
+    let asks_after_the_change = dialog.asks_to_replace();
+    let question_after_the_change = dialog.replace_question();
+    let exported = dialog.export(backend.view());
+    let kept = std::fs::read(&second).expect("readable");
+    for path in [&first, &second] {
+        let _ = std::fs::remove_file(path);
+    }
+
+    assert!(!asks_after_the_change);
+    assert_eq!(question_after_the_change, None);
+    assert!(!exported);
+    assert!(dialog.asks_to_replace());
+    assert_eq!(kept, b"old");
+}
+
+#[test]
+fn a_wrong_page_list_is_reported_before_asking_to_replace() {
+    let mut backend = backend_with_pages(1);
+    let path = temp_pdf("dialog-replace-wrong-pages");
+    std::fs::write(&path, b"old").expect("old file");
+    let mut dialog = ExportDialog::new(path.display().to_string());
+    "2".clone_into(&mut dialog.pages);
+
+    assert!(!dialog.export(backend.view()));
+    let _ = std::fs::remove_file(&path);
+
+    assert!(!dialog.asks_to_replace());
+    let expected = PageListError::NoSuchPage { page: 2, count: 1 }.to_string();
+    assert_eq!(dialog.problem(), Some(expected.as_str()));
+}

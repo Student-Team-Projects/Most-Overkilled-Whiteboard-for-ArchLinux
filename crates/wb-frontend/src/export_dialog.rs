@@ -36,9 +36,10 @@ pub struct ExportDialog {
     /// Pages to export, counted from 1: numbers and closed ranges `a-b`, separated by commas.
     /// Blank means every page.
     pub pages: String,
-    /// Where the PDF is written; an existing file there is replaced.
+    /// Where the PDF is written; an existing file there is replaced only after the user confirms.
     pub path: String,
     problem: Option<String>,
+    asked_to_replace: Option<String>,
 }
 
 impl ExportDialog {
@@ -49,6 +50,7 @@ impl ExportDialog {
             pages: String::new(),
             path,
             problem: None,
+            asked_to_replace: None,
         }
     }
 
@@ -83,20 +85,49 @@ impl ExportDialog {
 
     /// Writes the chosen pages of `view` as a PDF to `path` and returns whether it was written.
     /// When the page list is wrong or the file cannot be written, nothing is written and
-    /// [`problem`](Self::problem) says why.
+    /// [`problem`](Self::problem) says why. When a file is already at `path`, the first export
+    /// writes nothing and only asks to replace it ([`replace_question`](Self::replace_question));
+    /// the next export to the same path replaces it.
     pub fn export(&mut self, view: BoardView<'_>) -> bool {
         let result = self
             .chosen(view.board.page_count())
             .map_err(|error| error.to_string())
             .and_then(|pages| {
+                if Path::new(&self.path).exists() && !self.asks_to_replace() {
+                    self.asked_to_replace = Some(self.path.clone());
+                    return Ok(false);
+                }
                 files::write_pdf(view, &pages, Path::new(&self.path))
+                    .map(|()| true)
                     .map_err(|error| format!("Cannot write {}: {error}", self.path))
             });
-        self.problem = result.err();
-        self.problem.is_none()
+        if result == Ok(true) {
+            self.asked_to_replace = None;
+        }
+        self.problem = result.as_ref().err().cloned();
+        result == Ok(true)
     }
 
-    /// Why the last export failed; `None` before any export and after one that worked.
+    /// Whether the dialog waits for the user to confirm replacing the file at `path`: the last
+    /// export found a file there and `path` has not changed since.
+    #[must_use]
+    pub fn asks_to_replace(&self) -> bool {
+        self.asked_to_replace.as_deref() == Some(self.path.as_str())
+    }
+
+    /// The question to show while [`asks_to_replace`](Self::asks_to_replace), naming the file.
+    #[must_use]
+    pub fn replace_question(&self) -> Option<String> {
+        self.asks_to_replace().then(|| {
+            format!(
+                "{} already exists. Press Replace to overwrite it.",
+                self.path
+            )
+        })
+    }
+
+    /// Why the last export failed; `None` before any export, after one that worked and while the
+    /// dialog asks to replace a file.
     #[must_use]
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()

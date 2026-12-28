@@ -12,7 +12,7 @@ at the end, and export the pages you pick to a vector PDF. Decision → ADR 0027
   starts a new one, so no line crosses the gap between pages.
 - "Export PDF" opens a dialog with a field of pages to export, such as `1, 3-5` (ranges include
   both ends); blank means every page. The PDF holds those pages, top to bottom, as sharp vector
-  strokes.
+  strokes. Exporting over an existing file asks once before replacing it.
 
 ## Pages on the board
 
