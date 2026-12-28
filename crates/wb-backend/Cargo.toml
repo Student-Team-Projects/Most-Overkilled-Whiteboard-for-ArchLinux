@@ -15,6 +15,8 @@ wb-core.workspace = true
 wb-net.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
 getrandom.workspace = true
 pdf-writer.workspace = true
 

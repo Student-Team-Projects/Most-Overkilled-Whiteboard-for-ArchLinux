@@ -10,3 +10,4 @@ pub mod provider_store;
 pub mod raw_link;
 pub mod reject_log;
 pub mod rendezvous;
+pub mod sim;

@@ -10,11 +10,13 @@ pub mod lan;
 mod reject_log;
 /// Session codes and deterministic rendezvous provider keys.
 pub mod rendezvous;
+mod sim;
 mod time;
 
 pub use envelope::{BoardMsg, Body, EncodeError, Packet, Reason, Reject};
 pub use inbox::Inbox;
 pub use reject_log::RejectLog;
+pub use sim::{Chaos, Sim, SimNet};
 pub use time::Time;
 
 mod link;

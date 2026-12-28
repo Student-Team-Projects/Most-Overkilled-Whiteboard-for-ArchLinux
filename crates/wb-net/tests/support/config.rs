@@ -158,3 +158,17 @@ pub const IPV6: std::net::IpAddr =
 
 /// The peer whose board sync is under test.
 pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
+
+/// Seed of the simulated-network tests.
+pub const SIM_SEED: u64 = 7;
+/// A different seed, for a different run.
+pub const SIM_OTHER_SEED: u64 = 8;
+/// Messages one simulated-network test sends: enough that a chance of one half both hits and
+/// misses.
+pub const SIM_MANY: usize = 200;
+/// Chance of loss or duplication in the tests that need both outcomes.
+pub const SIM_HALF: f64 = 0.5;
+/// Milliseconds every message takes in the latency tests.
+pub const SIM_LATENCY: u64 = 30;
+/// Most extra milliseconds a message takes in the reordering tests.
+pub const SIM_JITTER: u64 = 50;

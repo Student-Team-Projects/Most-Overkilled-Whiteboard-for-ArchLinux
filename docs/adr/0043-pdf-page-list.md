@@ -1,4 +1,4 @@
-# 0041 — PDF export takes a typed page list, every page by default
+# 0043 — PDF export takes a typed page list, every page by default
 
 Status: proposed · 2026-12-28 · T32 (#69) · amends ADR 0027 (export dialog)
 
