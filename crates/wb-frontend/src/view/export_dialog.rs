@@ -8,7 +8,7 @@ use crate::export_dialog::ExportDialog;
 /// What the user asked of the dialog this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportAction {
-    /// Write the checked pages to the typed path.
+    /// Write the listed pages to the typed path.
     Export,
     /// Close the dialog without writing; also Escape or a click beside the dialog.
     Cancel,

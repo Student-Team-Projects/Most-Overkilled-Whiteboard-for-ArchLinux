@@ -1,6 +1,6 @@
 //! The page stack: A4 pages one under another, the first with its top-left corner at the origin.
 
-use crate::config::{PAGE_GAP, PAGE_HEIGHT, PAGE_WIDTH, PRINT_MARGIN};
+use crate::config::{PAGE_GAP, PAGE_HEIGHT, PAGE_WIDTH, PRINT_MARGIN, UNITS_PER_POINT};
 use crate::{Aabb, Intersects, WorldPos};
 
 /// Distance from the top of one page to the top of the next.
@@ -14,6 +14,9 @@ pub struct Page(
 );
 
 impl Page {
+    /// World units in one point, the unit of page sizes: 1/72 inch. A page is 842 × 595 points.
+    pub const UNITS_PER_POINT: i64 = UNITS_PER_POINT;
+
     /// The page's rectangle.
     #[must_use]
     pub fn bounds(self) -> Aabb {

@@ -13,3 +13,5 @@ Status: proposed · 2026-12-28 · T32 (#69) · amends ADR 0027 (export dialog)
   explanation. Exporting everything by default is what a user usually wants.
 - **Consequences:** "has something drawn" no longer decides anything; ADR 0027's rendering rules
   for the PDF stay as they are.
+- **`wb-core` API:** `Page::UNITS_PER_POINT` (16) is public, so the PDF takes each page's size in
+  points from `Page::bounds` instead of repeating 842 × 595; page geometry has one source.

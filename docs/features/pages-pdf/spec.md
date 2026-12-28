@@ -34,11 +34,10 @@ PDF export runs in `wb-backend` without egui; the frontend presents the page-sel
 flowchart TD
     dialog["Export dialog: page list, blank = every page"] --> pick["user confirms: numbers and ranges a-b, 1 to page_count"]
     pick --> page["for each chosen page, top to bottom, once"]
-    page --> q["SpatialIndex::query page area"]
-    q --> vis["keep visible strokes, in visible() order"]
+    page --> vis["visible strokes, in visible() order, whose bbox intersects the page"]
     vis --> get["StrokeCache::get → points"]
     get --> path["pdf-writer: path, width / 16 pt, round caps and joins, clipped to the page"]
-    path --> file["Landscape PDF page 842 × 595 pt"]
+    path --> file["PDF page of Page::bounds / UNITS_PER_POINT: 842 × 595 pt"]
 ```
 
 ## Reading guide

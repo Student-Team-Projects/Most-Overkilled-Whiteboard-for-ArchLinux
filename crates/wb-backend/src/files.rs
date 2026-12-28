@@ -7,12 +7,12 @@ use pdf_writer::{Content, Pdf, Rect, Ref};
 use wb_core::{Board, Intersects, Page, Rgba, Stroke, StrokePoints, WorldPos};
 
 use crate::board::BoardView;
-use crate::config::PDF_PAGE_SIZE_PT;
 
-/// A vector PDF of `pages`, top to bottom whatever their order in `pages`, each once: one
-/// landscape A4 page of 842 × 595 pt per board page, holding the visible strokes that reach it,
-/// bottom first, in their colour, with width in points equal to world width / 16 and round caps
-/// and joins, clipped to the page. Strokes whose points do not decode are left out.
+/// A vector PDF of `pages`, top to bottom whatever their order in `pages`, each once: one PDF
+/// page per board page, of the board page's size in points (landscape A4, 842 × 595 pt), holding
+/// the visible strokes that reach it, bottom first, in their colour, with width in points equal to
+/// world width / [`Page::UNITS_PER_POINT`] and round caps and joins, clipped to the page. Strokes
+/// whose points do not decode are left out.
 ///
 /// See also: ADR 0027.
 #[must_use]
@@ -32,14 +32,15 @@ pub fn pdf(mut view: BoardView<'_>, pages: &[Page]) -> Vec<u8> {
     pdf.pages(page_tree)
         .kids(page_ids.iter().map(|&(page, _)| page))
         .count(i32::try_from(pages.len()).unwrap_or(i32::MAX));
-    let (width, height) = PDF_PAGE_SIZE_PT;
     for (&page, &(page_id, content_id)) in pages.iter().zip(&page_ids) {
+        let to_page = PagePoints::new(page);
+        let (width, height) = to_page.size;
         pdf.page(page_id)
             .parent(page_tree)
             .media_box(Rect::new(0.0, 0.0, width, height))
             .contents(content_id)
             .resources();
-        pdf.stream(content_id, &page_content(&mut view, page));
+        pdf.stream(content_id, &page_content(&mut view, page, &to_page));
     }
     pdf.finish()
 }
@@ -53,9 +54,8 @@ pub fn write_pdf(view: BoardView<'_>, pages: &[Page], path: &Path) -> io::Result
     std::fs::write(path, pdf(view, pages))
 }
 
-fn page_content(view: &mut BoardView<'_>, page: Page) -> Vec<u8> {
-    let (width, height) = PDF_PAGE_SIZE_PT;
-    let to_page = PagePoints::new(page);
+fn page_content(view: &mut BoardView<'_>, page: Page, to_page: &PagePoints) -> Vec<u8> {
+    let (width, height) = to_page.size;
     let mut content = Content::new();
     content
         .save_state()
@@ -69,7 +69,7 @@ fn page_content(view: &mut BoardView<'_>, page: Page) -> Vec<u8> {
         if stroke.bbox.intersects(&bounds)
             && let Ok(points) = view.cache.get(stroke)
         {
-            draw_stroke(&mut content, &to_page, stroke, points);
+            draw_stroke(&mut content, to_page, stroke, points);
         }
     }
     content.restore_state();
@@ -93,7 +93,7 @@ fn draw_stroke(
         [red, green, blue].map(|channel| f32::from(channel) / f32::from(u8::MAX));
     content
         .set_stroke_rgb(red, green, blue)
-        .set_line_width(to_page.length(i64::from(stroke.width)));
+        .set_line_width(PagePoints::length(i64::from(stroke.width)));
     let (start_x, start_y) = to_page.point(first);
     content.move_to(start_x, start_y);
     if rest.is_empty() {
@@ -110,27 +110,29 @@ fn draw_stroke(
 /// the bottom-left corner and whose `y` grows upwards.
 struct PagePoints {
     corner: WorldPos,
-    points_per_unit: f32,
+    size: (f32, f32),
 }
 
 impl PagePoints {
     fn new(page: Page) -> Self {
         let bounds = page.bounds();
-        let width_in_units = bounds.max.x - bounds.min.x;
         Self {
             corner: bounds.min,
-            points_per_unit: PDF_PAGE_SIZE_PT.0 / units_as_f32(width_in_units),
+            size: (
+                Self::length(bounds.max.x - bounds.min.x),
+                Self::length(bounds.max.y - bounds.min.y),
+            ),
         }
     }
 
-    fn length(&self, units: i64) -> f32 {
-        units_as_f32(units) * self.points_per_unit
+    fn length(units: i64) -> f32 {
+        units_as_f32(units) / units_as_f32(Page::UNITS_PER_POINT)
     }
 
     fn point(&self, point: WorldPos) -> (f32, f32) {
-        let x = self.length(point.x.saturating_sub(self.corner.x));
-        let y = self.length(point.y.saturating_sub(self.corner.y));
-        (x, PDF_PAGE_SIZE_PT.1 - y)
+        let x = Self::length(point.x.saturating_sub(self.corner.x));
+        let y = Self::length(point.y.saturating_sub(self.corner.y));
+        (x, self.size.1 - y)
     }
 }
 
