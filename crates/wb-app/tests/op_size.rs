@@ -1,8 +1,8 @@
 //! Board ops made by the app fit the network's packets.
 
 use wb_app::local_board::SimpleLocalBoard;
+use wb_backend::session::board_sync::BoardSync;
 use wb_core::WorldPos;
-use wb_net::board_sync::BoardSync;
 
 use crate::support::config::{ALICE, LONG_STROKE_POINTS, LONG_STROKE_STEP, NET_BOARD, RED, WIDTH};
 

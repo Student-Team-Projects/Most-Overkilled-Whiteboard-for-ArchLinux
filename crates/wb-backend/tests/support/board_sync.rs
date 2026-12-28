@@ -3,12 +3,14 @@
 // Invalid fixture packets must fail the test immediately.
 #![allow(clippy::expect_used, clippy::panic)]
 
+use wb_backend::session::board_sync::BoardSync;
 use wb_core::{
-    Aabb, Board, EncodedPoints, Lamport, Op, OpId, PeerId, Rgba, Stroke, TombstoneBoard, WorldPos,
+    Aabb, Board, BoardId, EncodedPoints, Lamport, Op, OpId, PeerId, Rgba, Stroke, TombstoneBoard,
+    WorldPos,
 };
-use wb_net::{BoardMsg, Body, LinkEvent, Packet, board_sync::BoardSync};
+use wb_net::{BoardMsg, Body, LinkEvent, Packet};
 
-use super::config::{ALICE, OURS};
+use super::config::{ALICE, NET_BOARD};
 
 pub fn ops(count: u32) -> Vec<Op> {
     let mut board = TombstoneBoard::new();
@@ -42,11 +44,29 @@ pub fn all_kinds(peer: PeerId) -> Vec<Op> {
 
 pub fn packet(op: &Op) -> Vec<u8> {
     Packet::<Vec<u8>>::new(Body::Board {
-        board: OURS,
+        board: NET_BOARD,
         msg: BoardMsg::Op(op.clone()),
     })
     .encode()
     .expect("fits")
+}
+
+pub fn board_datagram(board: BoardId) -> Vec<u8> {
+    Packet::<Vec<u8>>::new(Body::Board {
+        board,
+        msg: BoardMsg::Op(Op::AddPage {
+            id: OpId::new(ALICE, 1),
+            count: 2,
+        }),
+    })
+    .encode()
+    .expect("fits")
+}
+
+pub fn discovery_datagram() -> Vec<u8> {
+    Packet::<Vec<u8>>::new(Body::Discovery(vec![4, 5]))
+        .encode()
+        .expect("fits")
 }
 
 pub fn receive(sync: &mut BoardSync, from: PeerId, op: &Op) -> Option<Op> {
@@ -73,7 +93,7 @@ pub fn sent_ops(sync: &mut BoardSync) -> Vec<(PeerId, Op)> {
             else {
                 panic!("expected a board op")
             };
-            assert_eq!(board, OURS);
+            assert_eq!(board, NET_BOARD);
             (peer, op)
         })
         .collect()

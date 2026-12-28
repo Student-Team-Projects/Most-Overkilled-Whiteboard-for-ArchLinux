@@ -33,3 +33,16 @@ pub const NET_LISTEN: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
 /// The peer whose sync is under test.
 pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
+
+/// A remote peer in board-sync tests.
+pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
+/// Another remote peer in board-sync tests.
+pub const CAROL: wb_core::PeerId = wb_core::PeerId(3);
+/// Packets a test send queue takes before it reports full.
+pub const SEND_QUEUE: usize = 4;
+/// Large enough to require many ordinary op envelopes for full-log catch-up.
+pub const LARGE_LOG_OPS: u32 = 256;
+/// Even a much later tick must not retry a forgotten peer.
+pub const AFTER_FORGET: wb_net::Time = wb_net::Time(180_000);
+/// Some other board.
+pub const OTHER: wb_core::BoardId = wb_core::BoardId([2; 8]);

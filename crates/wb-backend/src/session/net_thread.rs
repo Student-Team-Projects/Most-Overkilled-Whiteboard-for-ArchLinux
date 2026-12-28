@@ -8,13 +8,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+use super::board_sync::BoardSync;
 use thiserror::Error;
 use tokio::{
     runtime::Builder,
     sync::{mpsc as tokio_mpsc, oneshot},
 };
 use wb_core::{BoardId, Op, PeerId};
-use wb_net::{Libp2pLink, LinkEvent, SendError, Time, board_sync::BoardSync, join::JoinCommand};
+use wb_net::{Libp2pLink, LinkEvent, SendError, Time, join::JoinCommand};
 
 use super::net_queues::{EventBacklog, Outbox};
 use crate::config::{

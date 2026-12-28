@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use wb_core::{BoardId, Op, OpId, PeerId};
 
-use crate::{BoardMsg, Body, EncodeError, LinkEvent, Packet, SendError};
+use wb_net::{BoardMsg, Body, EncodeError, LinkEvent, Packet, SendError};
 
 type BoardPacket = Packet<Vec<u8>>;
 

@@ -1,7 +1,7 @@
 # Contract: `BoardSync`
 
 Status: accepted · 2026-12-03 · ADR 0035 (D-049). Sans-IO protocol owner in
-`crates/wb-net/src/board_sync.rs`; replaces the anti-entropy contract.
+`crates/wb-backend/src/session/board_sync.rs`; replaces the anti-entropy contract.
 
 ## Operations
 

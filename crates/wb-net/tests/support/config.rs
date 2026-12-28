@@ -158,12 +158,3 @@ pub const IPV6: std::net::IpAddr =
 
 /// The peer whose board sync is under test.
 pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
-/// A remote peer.
-pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
-/// Another remote peer.
-pub const CAROL: wb_core::PeerId = wb_core::PeerId(3);
-/// Packets a test send queue takes before it reports full.
-pub const SEND_QUEUE: usize = 4;
-
-/// Large enough to require many ordinary op envelopes for full-log catch-up.
-pub const LARGE_LOG_OPS: u32 = 256;

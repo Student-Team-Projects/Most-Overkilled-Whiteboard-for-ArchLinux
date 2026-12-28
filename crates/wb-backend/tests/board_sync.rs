@@ -1,10 +1,15 @@
 //! Full-log catch-up and best-effort live broadcast through the protocol owner's public API.
 
+use wb_backend::session::board_sync::BoardSync;
 use wb_core::{Board, Op, OpId, TombstoneBoard};
-use wb_net::{EncodeError, LinkEvent, SendError, board_sync::BoardSync, config::MAX_DATAGRAM};
+use wb_net::{EncodeError, LinkEvent, SendError, config::MAX_DATAGRAM};
 
-use crate::support::board_sync::{all_kinds, ops, packet, receive, sent_ops, sent_packets};
-use crate::support::config::{ALICE, BOB, CAROL, LARGE_LOG_OPS, OURS as NET_BOARD, SEND_QUEUE};
+use crate::support::board_sync::{
+    all_kinds, board_datagram, discovery_datagram, ops, packet, receive, sent_ops, sent_packets,
+};
+use crate::support::config::{
+    AFTER_FORGET, ALICE, BOB, CAROL, LARGE_LOG_OPS, NET_BOARD, NET_LISTEN, OTHER, SEND_QUEUE,
+};
 
 #[test]
 fn peer_up_immediately_starts_full_log_catch_up_without_a_reply() {
@@ -193,12 +198,11 @@ fn large_logs_use_only_ordinary_ops_within_the_envelope_limit() {
 
 #[tokio::test]
 async fn an_accepted_lost_op_stays_missing_despite_time_until_reconnect() {
-    use crate::support::config::AFTER_FORGET;
-    use crate::support::config::LOCAL_LISTEN;
-    use crate::support::link::TestLink;
     use wb_net::Time;
 
-    let mut link = TestLink::new(NET_BOARD, LOCAL_LISTEN).await.expect("link");
+    let mut link = wb_net::Libp2pLink::<Vec<u8>>::new(NET_BOARD, NET_LISTEN)
+        .await
+        .expect("link");
     let mut alice = BoardSync::new(NET_BOARD, ALICE);
     let mut bob = BoardSync::new(NET_BOARD, BOB);
     let op = &ops(1)[0];
@@ -241,9 +245,6 @@ fn an_oversize_local_op_is_not_retained_and_can_be_retried_with_the_same_id() {
 
 #[test]
 fn non_board_and_invalid_packets_never_enter_the_log() {
-    use crate::support::config::OTHER;
-    use crate::support::envelope::{board_datagram, discovery_datagram};
-
     let mut sync = BoardSync::new(NET_BOARD, ALICE);
     for bytes in [board_datagram(OTHER), discovery_datagram(), vec![]] {
         assert_eq!(sync.on_link_event(LinkEvent::Received(BOB, bytes)), None);
