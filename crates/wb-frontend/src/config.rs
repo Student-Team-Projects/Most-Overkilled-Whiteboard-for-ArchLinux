@@ -35,6 +35,9 @@ pub const NAMED_PRESET_COLORS: [(Rgba, &str); 4] = [
     (Rgba([30, 150, 60, 255]), "Green"),
 ];
 
+/// Window class the desktop uses to match the window to its desktop entry and icon; equals the
+/// entry's file name, `packaging/overkilled-whiteboard.desktop`.
+pub const APP_ID: &str = "overkilled-whiteboard";
 /// Window size at start-up, in screen pixels.
 pub const INITIAL_WINDOW_SIZE: [f32; 2] = [1280.0, 800.0];
 /// Width of the left toolbar, in screen pixels.

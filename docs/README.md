@@ -42,4 +42,7 @@
 
 Full map → `AGENTS.md`.
 
+Install on Arch Linux: `cd packaging/arch && makepkg -si`; remove with
+`pacman -R overkilled-whiteboard` (ADR 0040).
+
 Licence: MIT — `LICENSE`.
