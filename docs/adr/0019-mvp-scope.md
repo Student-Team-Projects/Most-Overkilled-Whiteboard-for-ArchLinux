@@ -1,9 +1,10 @@
 # 0019 — Paged MVP before performance and resilience
 
-Status: accepted · 2026-10-15 · stakeholder re-plan
+Status: accepted · 2026-10-15 · stakeholder re-plan · amended by ADR 0039
 
 Amended by ADR 0032 and ADR 0037: MVP uses libp2p, public-DHT rendezvous, and manual join.
 M1 proves direct, manual, and LAN connectivity with Noise encryption in devnet; traversal is deferred.
+Amended by ADR 0039: PDF export runs in `wb-backend`.
 
 - **Decision:**
   - MVP for the grade is a vertical stack of A4 pages, PDF export, direct connection through libp2p
