@@ -6,7 +6,7 @@ Status: proposed · 2026-12-28 · T54 (#157)
   was not decided.
 - **Decision:** a `PKGBUILD` in `packaging/arch/` builds a pacman package from the checkout;
   `makepkg -si` installs it and `pacman -R overkilled-whiteboard` removes every file it installed.
-  The package holds the `wb` binary, `overkilled-whiteboard.desktop`, a scalable icon and the
+  The package holds the `wb` binary, `overkilled-whiteboard.desktop`, a 512×512 PNG icon and the
   licence. The window's app id equals the desktop entry's name, so the desktop shows its icon.
   Publishing to the AUR is left to a later decision.
 - **Why:** pacman tracks the files, so uninstalling needs no script of ours; the same `PKGBUILD`
