@@ -127,6 +127,7 @@ pub struct Dht {
 /// and calls `flush` again after `retry_after`. `try_recv` takes the next event; events the app
 /// has not taken wait on the thread's side (`EventBacklog`), and while `NET_EVENT_QUEUE` of them
 /// wait it stops reading the link.
+#[derive(Debug)]
 pub struct NetThread {
     stop: Option<oneshot::Sender<()>>,
     join: Option<JoinHandle<()>>,

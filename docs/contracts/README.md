@@ -12,7 +12,7 @@ Write effects in prose; signatures live in code, documented per `RULES.md` R1.
   and share the suite when a second impl exists (ADR 0038).
 - Changing a contract = an ADR line, called out in the PR; approving the PR is agreeing (`docs/team.md`).
 
-`LocalBoard`, `Controller`, and `InboxOperations` also use their existing concrete implementations
+`Backend`, `LocalBoard`, `Controller`, and `InboxOperations` also use their existing concrete implementations
 until a second exists (ADR 0038); they add no seam traits.
 
 ## Shared types (`wb-core`)
@@ -72,6 +72,7 @@ Coordinate rule: every coordinate computation is `i64`; `i32` exists only as dec
 | `Discovery` | `discovery.md` | accepted · ADR 0032 |
 | Broadcast (part of `BoardSync`) | `broadcast.md` | accepted · ADR 0035 |
 | `BoardSync` (protocol owner) | `board-sync.md` | accepted · ADR 0035 |
+| `Backend` (concrete component) | `backend.md` | draft |
 
 Statuses include the amendments above. Contract changes go through an ADR line and a PR;
 approving the PR is agreement to that change.

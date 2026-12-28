@@ -87,3 +87,6 @@ pub const DHT_BOOT_CODE: &str = "test-dht-bootstrap";
 pub const DHT_CODE: &str = "test-dht-code";
 /// A third peer's code, of another board, in the same DHT.
 pub const DHT_OTHER_CODE: &str = "test-dht-other";
+
+/// Time to observe the absence of an unpublished operation on a joined peer.
+pub const FACADE_UNPUBLISHED_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
