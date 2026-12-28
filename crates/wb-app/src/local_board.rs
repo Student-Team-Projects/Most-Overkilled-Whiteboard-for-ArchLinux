@@ -1,17 +1,13 @@
-//! The local board built from every layer-0 part: tombstones, a linear index, `Raw`, decode-all
-//! and the naive renderer.
+//! The local board built from every layer-0 part: tombstones, a linear index, `Raw`, and decode-all.
 
-use egui::Painter;
 use wb_core::{
     Aabb, Board, CodecError, LinearIndex, Op, PeerId, Raw, Rgba, SpatialIndex, StrokeCodec,
     StrokeId, TombstoneBoard, WorldPos,
 };
 
-use crate::camera::AffineCamera;
 use crate::config::PIECE_BUDGET_BYTES;
 use crate::eraser_utils::stroke_is_within_eraser_reach;
 use crate::stroke_cache::DecodeAll;
-use crate::stroke_renderer::Naive;
 
 /// Whether a stroke went onto the board within the ops it was allowed to make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,9 +21,18 @@ pub enum StrokeAdmission {
     },
 }
 
-/// The board replica with its spatial index, stroke cache and renderer. Every change goes
-/// through here, so the four never disagree: an added stroke is indexed and shown, an erased one
-/// leaves the index and the cache.
+/// A borrowed board, index, and cache for one renderer paint.
+pub struct BoardView<'a> {
+    /// The current board replica.
+    pub board: &'a TombstoneBoard,
+    /// The index kept in step with the board.
+    pub index: &'a LinearIndex,
+    /// Decoded stroke points; one stroke id must always come with the same points.
+    pub cache: &'a mut DecodeAll<Raw>,
+}
+
+/// The board replica with its spatial index and stroke cache. Every change goes through here, so
+/// the board, index, and cache stay in step.
 #[derive(Debug)]
 pub struct SimpleLocalBoard {
     me: PeerId,
@@ -35,7 +40,7 @@ pub struct SimpleLocalBoard {
     index: LinearIndex,
     codec: Raw,
     cache: DecodeAll<Raw>,
-    renderer: Naive,
+    changed: Option<Aabb>,
     local_ops: Vec<Op>,
 }
 
@@ -49,7 +54,7 @@ impl SimpleLocalBoard {
             index: LinearIndex::new(),
             codec: Raw,
             cache: DecodeAll::new(Raw),
-            renderer: Naive,
+            changed: None,
             local_ops: Vec::new(),
         }
     }
@@ -58,6 +63,32 @@ impl SimpleLocalBoard {
     #[must_use]
     pub fn board(&self) -> &TombstoneBoard {
         &self.board
+    }
+
+    /// Lends the board and index for reading and the shared decoded-point cache for painting.
+    /// One stroke id must always come with the same points while this cache can retain them.
+    pub fn view(&mut self) -> BoardView<'_> {
+        BoardView {
+            board: &self.board,
+            index: &self.index,
+            cache: &mut self.cache,
+        }
+    }
+
+    /// Returns the smallest box covering board changes since the previous call, then clears it.
+    #[must_use]
+    pub fn take_changed_area(&mut self) -> Option<Aabb> {
+        self.changed.take()
+    }
+
+    fn include_changed(&mut self, area: Aabb) {
+        self.changed = Some(match self.changed {
+            Some(changed) => Aabb::new(
+                WorldPos::new(changed.min.x.min(area.min.x), changed.min.y.min(area.min.y)),
+                WorldPos::new(changed.max.x.max(area.max.x), changed.max.y.max(area.max.y)),
+            ),
+            None => area,
+        });
     }
 
     /// Like `add_stroke`, but adds the stroke only if all its pieces fit in `max_ops` ops; else
@@ -93,7 +124,7 @@ impl SimpleLocalBoard {
             self.local_ops.push(op.clone());
             self.board.apply(op);
             self.index.insert(stamp.id, bbox);
-            self.renderer.invalidate(bbox);
+            self.include_changed(bbox);
         }
         Ok(StrokeAdmission::Added(needed))
     }
@@ -141,7 +172,7 @@ impl SimpleLocalBoard {
             self.board.apply(op);
             self.index.remove(target);
             self.cache.forget(target);
-            self.renderer.invalidate(bbox);
+            self.include_changed(bbox);
         }
         touched.len()
     }
@@ -160,7 +191,7 @@ impl SimpleLocalBoard {
                 let (id, bbox) = (stroke.id, stroke.bbox);
                 if self.board.apply(op) {
                     self.index.insert(id, bbox);
-                    self.renderer.invalidate(bbox);
+                    self.include_changed(bbox);
                 }
             }
             Op::Erase { target, .. } => {
@@ -174,7 +205,7 @@ impl SimpleLocalBoard {
                     self.index.remove(target);
                     self.cache.forget(target);
                     if let Some(bbox) = bbox {
-                        self.renderer.invalidate(bbox);
+                        self.include_changed(bbox);
                     }
                 }
             }
@@ -182,12 +213,6 @@ impl SimpleLocalBoard {
                 self.board.apply(op);
             }
         }
-    }
-
-    /// Paints the board into `painter` as `camera` shows it.
-    pub fn paint(&mut self, painter: &Painter, camera: &AffineCamera) {
-        self.renderer
-            .paint(painter, camera, &self.board, &self.index, &mut self.cache);
     }
 
     /// Adds a stroke through `points` in `color`, `width` world units wide. A stroke too big for

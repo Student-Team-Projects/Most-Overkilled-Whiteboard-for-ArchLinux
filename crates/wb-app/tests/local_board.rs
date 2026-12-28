@@ -238,3 +238,87 @@ fn remote_ops_in_any_order_and_repeated_give_the_same_board() {
         "a stroke applied out of order is not erasable"
     );
 }
+
+#[test]
+fn separated_local_adds_are_reported_as_one_covering_area() {
+    let mut board = SimpleLocalBoard::new(AUTHOR);
+    board
+        .add_stroke(&[WorldPos::new(0, 0)], RED, WIDTH)
+        .unwrap();
+    board
+        .add_stroke(&[WorldPos::new(10_000, 20_000)], RED, WIDTH)
+        .unwrap();
+
+    let bounds: Vec<_> = board.board().visible().map(|stroke| stroke.bbox).collect();
+    let [first, second] = bounds.as_slice() else {
+        panic!("expected two strokes, got {}", bounds.len());
+    };
+    let expected = Aabb::new(
+        WorldPos::new(first.min.x.min(second.min.x), first.min.y.min(second.min.y)),
+        WorldPos::new(first.max.x.max(second.max.x), first.max.y.max(second.max.y)),
+    );
+    assert_eq!(board.take_changed_area(), Some(expected));
+    assert_eq!(board.take_changed_area(), None);
+}
+
+#[test]
+fn local_erase_reports_its_area_and_adding_a_page_does_not() {
+    let mut board = SimpleLocalBoard::new(AUTHOR);
+    board.add_page();
+    assert_eq!(board.take_changed_area(), None);
+
+    board
+        .add_stroke(&[WorldPos::new(0, 0)], RED, WIDTH)
+        .unwrap();
+    let bbox = board.board().visible().next().unwrap().bbox;
+    assert_eq!(board.take_changed_area(), Some(bbox));
+
+    board.erase_touched(WorldPos::new(0, 0), REACH);
+    assert_eq!(board.take_changed_area(), Some(bbox));
+}
+
+#[test]
+fn remote_add_and_erase_each_report_their_changed_area() {
+    let mut source = SimpleLocalBoard::new(AUTHOR);
+    source
+        .add_stroke(&[WorldPos::new(0, 0)], RED, WIDTH)
+        .unwrap();
+    let add = source.take_local_ops().remove(0);
+    let Op::Add(stroke) = &add else {
+        panic!("expected a stroke add");
+    };
+    let bbox = stroke.bbox;
+
+    let mut board = SimpleLocalBoard::new(BOB);
+    board.apply_remote(add);
+    assert_eq!(board.take_changed_area(), Some(bbox));
+
+    source.erase_touched(WorldPos::new(0, 0), REACH);
+    let erase = source.take_local_ops().remove(0);
+    board.apply_remote(erase);
+    assert_eq!(board.take_changed_area(), Some(bbox));
+    assert_eq!(board.take_changed_area(), None);
+}
+
+#[test]
+fn duplicate_remote_add_and_erase_before_add_report_nothing() {
+    let mut source = SimpleLocalBoard::new(AUTHOR);
+    source
+        .add_stroke(&[WorldPos::new(0, 0)], RED, WIDTH)
+        .unwrap();
+    let add = source.take_local_ops().remove(0);
+    source.erase_touched(WorldPos::new(0, 0), REACH);
+    let erase = source.take_local_ops().remove(0);
+
+    let mut duplicate = SimpleLocalBoard::new(BOB);
+    duplicate.apply_remote(add.clone());
+    assert!(duplicate.take_changed_area().is_some());
+    duplicate.apply_remote(add.clone());
+    assert_eq!(duplicate.take_changed_area(), None);
+
+    let mut out_of_order = SimpleLocalBoard::new(BOB);
+    out_of_order.apply_remote(erase);
+    assert_eq!(out_of_order.take_changed_area(), None);
+    out_of_order.apply_remote(add);
+    assert_eq!(out_of_order.take_changed_area(), None);
+}

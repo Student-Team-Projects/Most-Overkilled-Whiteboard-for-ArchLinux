@@ -47,6 +47,9 @@ impl AllocatedCanvas {
     /// progress, clipped to the page it is on; and the eraser's reach while the pointer is over a
     /// printable area.
     pub fn paint(&self, model: &mut Model) {
+        if let Some(area) = model.board.take_changed_area() {
+            model.renderer.invalidate(area);
+        }
         self.painter
             .rect_filled(self.response.rect, 0.0, BACKGROUND_BEHIND_PAGE);
         let in_view = Aabb::new(
@@ -63,9 +66,16 @@ impl AllocatedCanvas {
             self.painter.rect_filled(page, 0.0, PAGE_COLOR);
             self.painter
                 .rect_stroke(printable, 0.0, PRINTABLE_AREA_OUTLINE, StrokeKind::Outside);
-            model
-                .board
-                .paint(&self.painter.with_clip_rect(page), &model.camera);
+            {
+                let board = model.board.view();
+                model.renderer.paint(
+                    &self.painter.with_clip_rect(page),
+                    &model.camera,
+                    board.board,
+                    board.index,
+                    board.cache,
+                );
+            }
         }
         if let Some(page) = model
             .stroke_in_progress()

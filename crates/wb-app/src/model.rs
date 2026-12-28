@@ -6,6 +6,7 @@ use wb_core::{Page, PeerId, WorldPos};
 use crate::camera::AffineCamera;
 use crate::config::{NET_OUTBOX_LIMIT, SPACE_AROUND_PAGE_PX};
 use crate::local_board::{SimpleLocalBoard, StrokeAdmission};
+use crate::stroke_renderer::Naive;
 use crate::tool::ToolState;
 
 /// Everything the window shows: the pen settings, the camera, the board with its pages and the
@@ -18,6 +19,8 @@ pub struct Model {
     pub camera: AffineCamera,
     /// The strokes and everything kept in step with them.
     pub board: SimpleLocalBoard,
+    /// The renderer that paints the board's borrowed view.
+    pub renderer: Naive,
     /// How many more board ops edits may make before the network outbox has room again
     /// (ADR 0033); every edit uses up room for its ops, and one that does not fit waits.
     /// `usize::MAX` when nothing limits it.
@@ -35,6 +38,7 @@ impl Model {
             tools: ToolState::default(),
             camera: AffineCamera::fitting(Page(0).bounds(), Rect::ZERO, SPACE_AROUND_PAGE_PX),
             board: SimpleLocalBoard::new(me),
+            renderer: Naive,
             edit_room: usize::MAX,
             stroke_in_progress: Vec::new(),
             stroke_waiting: false,
