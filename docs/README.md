@@ -26,7 +26,7 @@
   - Save to disk: "we want to be able to save it to the disk".
 - **Rejected / deferred:** pixel eraser (ADR 0002) · app-owned connection transport (0003) ·
   tombstone GC in v1.
-- **Open questions:** what a save file contains → G07 (reopen behaviour: ADR 0016, ADR 0035).
+- **Decided:** a save file holds the visible picture and opens as a new session (ADR 0042).
 - **Re-scope 2026-10-15 (stakeholder, ADR 0019):** MVP for the grade = a page version (A4 pages, PDF
   export of pages with something drawn), connecting peers through libp2p and Kademlia rendezvous (ADR 0032) with a connect modal, and a
   visual interface, not CLI only — "we want both cli and visual as we prefer cli"; the egui menu is Kacper's call since egui is already a dependency. "if it works shitty but works we pass" — optimising

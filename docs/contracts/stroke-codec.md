@@ -23,7 +23,7 @@ Status: agreed 2026-10-20 · How stroke points are shrunk and put into bytes (AD
 ## Not guaranteed
 
 - Exact round trip of points that did not go through `simplify` · a particular compression ratio.
-- ⚠️ Codecs are not interchangeable on the wire: the codec is part of the protocol version byte.
+- ⚠️ Codecs are not interchangeable on the wire: the codec is part of the protocol version byte and of the board file's version byte (ADR 0042).
 
 ## Impls
 

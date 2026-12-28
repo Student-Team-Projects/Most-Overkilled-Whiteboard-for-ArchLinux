@@ -2,6 +2,9 @@
 
 Status: accepted · 2026-11-12 (all 3, after the M0 demo) · closes G25 · first draft by Filip
 
+Amended by ADR 0042: the board file stores neither the mode nor a name; file version 1 is always
+`Stacked`.
+
 - **Context:** the MVP is a vertical stack of A4 pages with PDF export of the pages that have
   something drawn (ADR 0019). Pages must replicate: joiners need the pages holding received
   strokes, including empty pages added remotely. T30 needs idempotent add-page across peers;
@@ -19,7 +22,7 @@ Status: accepted · 2026-11-12 (all 3, after the M0 demo) · closes G25 · first
     vertically stacked pages. Its printable area is inset by 14 × 16 units.
   - `AddPage` ops are retained and resent like erase ops; `state_hash` covers `page_count()`.
   - The board mode, `Stacked` or `Infinite`, is board metadata fixed at creation, next to
-    `BoardId` and the name: in the file header (G07) and in the join handshake. `Board` does not
+    `BoardId` and the name. It is not in the board file (ADR 0042). `Board` does not
     enforce it. The MVP has only `Stacked`; in `Infinite` mode `page_count()` is unused.
 - **Decision — strokes on pages (`Stacked` mode):**
   - The author's input accepts points only inside a printable area. When the pointer leaves it,
@@ -41,7 +44,7 @@ Status: accepted · 2026-11-12 (all 3, after the M0 demo) · closes G25 · first
   Ending strokes at page edges prevents lines across gaps. Vector PDF stays sharp and maps to world
   units with round caps and joins; `pdf-writer` is small, dependency-free, and maintained by typst.
 - **Consequences:** protocol version bump (ADR 0015); full-log catch-up includes `AddPage` (ADR 0035).
-  The G07 header gains the mode; pages are never removed. Concurrent page adds get one page, so
+  Pages are never removed. Concurrent page adds get one page, so
   strokes can overlap; this is accepted. AddPage delivery is best-effort, and missed ops are
   resent during full-log catch-up on join or reconnect (ADR 0035). T27 splits
   strokes at page edges; T32 gains page checkboxes.
