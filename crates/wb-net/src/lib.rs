@@ -14,10 +14,12 @@ mod reject_log;
 pub mod rendezvous;
 /// Deterministic in-process simulation of whiteboard peers.
 pub mod sim;
+mod time;
 
 pub use envelope::{BoardMsg, Body, EncodeError, Packet, Reason, Reject};
 pub use inbox::Inbox;
 pub use reject_log::RejectLog;
+pub use time::Time;
 
 mod link;
 pub use link::{Libp2pLink, LinkError, LinkEvent, SendError};

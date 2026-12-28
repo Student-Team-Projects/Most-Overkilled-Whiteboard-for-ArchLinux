@@ -1,6 +1,7 @@
 //! Named test parameters.
 
 use wb_core::BoardId;
+use wb_net::Time;
 
 /// Board used by the manual link probe.
 pub const BOARD: BoardId = BoardId([1; 8]);
@@ -66,7 +67,7 @@ pub const MAPPED_IDENTITY: wb_core::PeerId = wb_core::PeerId(0x0656_7cf0_9231_b7
 pub const OVERSIZE_PREFIX: [u8; 2] = [0x04, 0xb1];
 
 /// The first permitted reconnect tick after a disconnect at time zero.
-pub const RECONNECT_AT: wb_core::Time = wb_core::Time(1_000);
+pub const RECONNECT_AT: Time = Time(1_000);
 /// A queued message belonging to the connection that is deliberately lost.
 pub const DISCARDED: &[u8] = b"old connection";
 /// The first message explicitly sent on the recovered connection.
@@ -77,9 +78,9 @@ pub const LINK_QUIET: std::time::Duration = std::time::Duration::from_millis(100
 /// Longer than the default five-second QUIC handshake timeout, to finish a blackholed dial.
 pub const DIAL_SETTLE: std::time::Duration = std::time::Duration::from_secs(6);
 /// Fresh contact just before the stale dial's erroneous expiry deadline.
-pub const RECOVERED_CONTACT: wb_core::Time = wb_core::Time(120_999);
+pub const RECOVERED_CONTACT: Time = Time(120_999);
 /// Two minutes after the stale dial failed at the first retry tick.
-pub const RECOVERED_EXPIRY: wb_core::Time = wb_core::Time(121_000);
+pub const RECOVERED_EXPIRY: Time = Time(121_000);
 /// Buffer sufficient to observe any UDP datagram without truncation.
 pub const UDP_PROBE_BUFFER: usize = 65_535;
 /// Poll interval while Quinn releases the old listener after driver shutdown.
@@ -87,13 +88,13 @@ pub const SOCKET_RELEASE_POLL: std::time::Duration = std::time::Duration::from_m
 /// Expected cumulative retry deadlines for 1, 2, 4, 8, 16, 30, 30 second gaps.
 pub const ADAPTER_RETRIES: [u64; 7] = [1_000, 3_000, 7_000, 15_000, 31_000, 61_000, 91_000];
 /// Late first retry, scheduling its next attempt exactly at the expiry boundary.
-pub const RETAINED_RETRY: wb_core::Time = wb_core::Time(118_000);
+pub const RETAINED_RETRY: Time = Time(118_000);
 /// A disconnected peer must still be retained at this tick.
-pub const BEFORE_FORGET: wb_core::Time = wb_core::Time(119_999);
+pub const BEFORE_FORGET: Time = Time(119_999);
 /// Disconnected peers expire at two minutes since their last connection went down.
-pub const FORGET_AT: wb_core::Time = wb_core::Time(120_000);
+pub const FORGET_AT: Time = Time(120_000);
 /// Even a much later tick must not retry a forgotten peer.
-pub const AFTER_FORGET: wb_core::Time = wb_core::Time(180_000);
+pub const AFTER_FORGET: Time = Time(180_000);
 
 /// QUIC endpoint fixtures for join parsing (documentation-only IP ranges).
 pub const JOIN_IPV4_SOCKET: &str = "192.0.2.4:4567";

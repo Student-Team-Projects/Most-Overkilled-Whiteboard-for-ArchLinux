@@ -1,6 +1,7 @@
 //! Named test parameters.
 
 use wb_core::{PeerId, Rgba};
+use wb_net::Time;
 
 /// Author of every test stroke.
 pub const AUTHOR: PeerId = PeerId(0);
@@ -71,13 +72,13 @@ pub const NET_CLOCK_FIRST: u64 = 41;
 /// Clock inputs covering backward steps and saturation.
 pub const NET_CLOCK_SAMPLES: [u64; 6] = [41, 39, 57, u64::MAX, 0, u64::MAX - 1];
 /// Independently specified monotonic output for the clock inputs.
-pub const NET_CLOCK_EXPECTED: [wb_core::Time; 6] = [
-    wb_core::Time(41),
-    wb_core::Time(41),
-    wb_core::Time(57),
-    wb_core::Time(u64::MAX),
-    wb_core::Time(u64::MAX),
-    wb_core::Time(u64::MAX),
+pub const NET_CLOCK_EXPECTED: [Time; 6] = [
+    Time(41),
+    Time(41),
+    Time(57),
+    Time(u64::MAX),
+    Time(u64::MAX),
+    Time(u64::MAX),
 ];
 /// Marker used only in the subprocess that tests Drop's stderr report.
 pub const NET_DROP_CHILD_ENV: &str = "WB_APP_TEST_NET_DROP_CHILD";

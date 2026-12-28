@@ -13,8 +13,8 @@ use tokio::{
     runtime::Builder,
     sync::{mpsc as tokio_mpsc, oneshot},
 };
-use wb_core::{BoardId, Op, PeerId, Time};
-use wb_net::{Libp2pLink, LinkEvent, SendError, board_sync::BoardSync, join::JoinCommand};
+use wb_core::{BoardId, Op, PeerId};
+use wb_net::{Libp2pLink, LinkEvent, SendError, Time, board_sync::BoardSync, join::JoinCommand};
 
 use crate::config::{
     DHT_REJOIN_INTERVAL, NET_COMMAND_QUEUE, NET_EVENT_QUEUE, NET_OUTBOX_LIMIT, NET_TICK_INTERVAL,

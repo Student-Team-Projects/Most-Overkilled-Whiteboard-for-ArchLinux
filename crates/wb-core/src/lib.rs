@@ -14,5 +14,5 @@ pub use spatial_index::{LinearIndex, SpatialIndex};
 
 pub use types::{
     Aabb, BoardId, EncodedPoints, Intersects, Lamport, Op, OpId, PeerId, Rgba, Stamp, Stroke,
-    StrokeId, StrokePoints, Time, WorldPos,
+    StrokeId, StrokePoints, WorldPos,
 };

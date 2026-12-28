@@ -1,6 +1,6 @@
 //! Reconnect timing policy, using only the driver's injected clock.
+use crate::Time;
 use crate::config::{PEER_FORGET_MS, RECONNECT_MAX_MS, RECONNECT_MIN_MS};
-use wb_core::Time;
 
 pub(super) struct Retry {
     down_since: Option<Time>,

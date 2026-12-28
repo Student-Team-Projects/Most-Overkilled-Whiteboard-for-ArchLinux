@@ -1,6 +1,7 @@
 //! Helpers and fixtures for reject log tests.
 
-use wb_core::{BoardId, Time};
+use wb_core::BoardId;
+use wb_net::Time;
 use wb_net::config::VERSION;
 use wb_net::{Reject, RejectLog};
 

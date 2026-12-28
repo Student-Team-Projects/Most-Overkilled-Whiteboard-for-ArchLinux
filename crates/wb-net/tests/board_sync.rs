@@ -196,7 +196,7 @@ async fn an_accepted_lost_op_stays_missing_despite_time_until_reconnect() {
     use crate::support::config::AFTER_FORGET;
     use crate::support::config::LOCAL_LISTEN;
     use crate::support::link::TestLink;
-    use wb_core::Time;
+    use wb_net::Time;
 
     let mut link = TestLink::new(NET_BOARD, LOCAL_LISTEN).await.expect("link");
     let mut alice = BoardSync::new(NET_BOARD, ALICE);

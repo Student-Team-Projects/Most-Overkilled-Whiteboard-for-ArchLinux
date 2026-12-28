@@ -1,7 +1,8 @@
 //! The receiving end of the envelope: decode, keep only our board, count every drop.
 
+use crate::Time;
 use serde::de::DeserializeOwned;
-use wb_core::{BoardId, Time};
+use wb_core::BoardId;
 
 use crate::envelope::{Body, Packet, Reason, Reject};
 use crate::reject_log::RejectLog;

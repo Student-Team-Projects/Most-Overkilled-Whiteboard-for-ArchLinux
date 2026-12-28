@@ -10,6 +10,7 @@ use std::{
     str::FromStr,
 };
 
+use crate::Time;
 use futures::{StreamExt, stream::FuturesUnordered};
 use libp2p::{
     Multiaddr, PeerId as LibPeer, StreamProtocol, Swarm, SwarmBuilder,
@@ -24,7 +25,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio::sync::mpsc;
-use wb_core::{BoardId, PeerId, Time};
+use wb_core::{BoardId, PeerId};
 
 use crate::{
     Inbox, Reason,

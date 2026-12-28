@@ -279,10 +279,3 @@ pub struct Stamp {
     /// Lamport of the new op, above every one the board had seen.
     pub lamport: Lamport,
 }
-
-/// Injected milliseconds supplied by a driver, never read from the OS.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Time(
-    /// Millisecond value.
-    pub u64,
-);
