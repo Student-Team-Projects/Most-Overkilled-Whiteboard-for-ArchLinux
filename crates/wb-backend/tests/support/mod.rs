@@ -4,4 +4,6 @@ pub mod backend;
 pub mod board_sync;
 pub mod config;
 pub mod net_thread;
+pub mod sim;
+pub mod sim_cli;
 pub mod stroke_cache;

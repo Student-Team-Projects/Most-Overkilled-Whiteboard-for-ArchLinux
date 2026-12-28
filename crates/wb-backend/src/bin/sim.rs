@@ -24,7 +24,7 @@ fn main() -> ExitCode {
 }
 
 /// Runs random edits over a faulty network, then a fault-free reconnect; prints what was missing
-/// before it and returns whether every board is the same after it.
+/// before it and succeeds only when every board is equal and every op arrived.
 fn run(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let seed = arg(&mut args, SIM_DEFAULT_SEED)?;
     let peers = arg(&mut args, SIM_DEFAULT_PEERS)?;
@@ -56,7 +56,12 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         sim.ops_missing(),
         sim.converged()
     );
-    Ok(sim.converged())
+    Ok(reconnect_succeeded(sim.converged(), &sim.ops_missing()))
+}
+
+/// Whether reconnect restored both board equality and complete operation counts.
+pub(crate) fn reconnect_succeeded(boards_equal: bool, missing: &[usize]) -> bool {
+    boards_equal && missing.iter().all(|count| *count == 0)
 }
 
 /// The next argument parsed, or `default` when there is none.
