@@ -16,8 +16,10 @@ wb-net.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 getrandom.workspace = true
+pdf-writer.workspace = true
 
 [dev-dependencies]
+lopdf.workspace = true
 proptest.workspace = true
 
 [[bin]]

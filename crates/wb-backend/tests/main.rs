@@ -10,6 +10,7 @@ mod net_queues;
 mod net_sync;
 mod net_thread;
 mod op_size;
+mod pdf_export;
 mod start;
 mod stroke_cache;
 mod support;

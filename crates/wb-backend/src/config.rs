@@ -30,3 +30,7 @@ pub const SESSION_CODE_GROUP_LEN: usize = 4;
 /// and `u`, which are easy to misread. A power of two, so each random byte maps to one character
 /// without bias.
 pub const SESSION_CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+
+/// Size of an exported PDF page, width then height, in points: landscape A4, the shape of a board
+/// page (ADR 0027).
+pub const PDF_PAGE_SIZE_PT: (f32, f32) = (842.0, 595.0);

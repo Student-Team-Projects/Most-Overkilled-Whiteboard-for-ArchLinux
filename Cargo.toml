@@ -34,6 +34,8 @@ libp2p-stream = "=0.4.0-alpha"
 futures = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net"] }
 clap = { version = "=4.5.53", features = ["derive"] }
+pdf-writer = "0.16"
+lopdf = { version = "0.48", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "deny"
