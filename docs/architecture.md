@@ -10,7 +10,7 @@ flowchart TD
     app["wb-app · launcher: main, --logs"] --> fe["wb-frontend: window, tools, camera, renderer"]
     fe --> be["wb-backend: board · session · files"]
     fe --> core["wb-core: types, CRDT board, codec, index"]
-    be --> net["wb-net: wire format, Link, discovery, Time"]
+    be --> net["wb-net: wire format, transports, discovery, Time"]
     be --> core
     net --> core
     fe --> gui["eframe / egui"]
@@ -57,7 +57,7 @@ resends its whole log through 6–7 (ADR 0035).
 | Crate | Contents | Direct dependencies of ours |
 |---|---|---|
 | `wb-core` | shared geometry, board state, ops, pages, codec and spatial index | none |
-| `wb-net` | wire format, `Link`, libp2p adapter, `Sim` link, discovery and injected `Time` | core |
+| `wb-net` | wire format, `Libp2pLink` adapter, concrete `Sim`, discovery and injected `Time` | core |
 | `wb-backend` | board editing, index and shared point cache; session start, net thread, queues and `BoardSync`; files module for save/load and PDF; simulation and `wb-sim` | core, net |
 | `wb-frontend` | window, tools, camera, renderer and views | core, backend |
 | `wb-app` | `wb` launcher and `--logs` setup | frontend |
@@ -74,10 +74,10 @@ exists (ADR 0038, 0039).
 
 ## Network seams
 
-`Link` sends protocol messages up to 1200 B. Its stream uses a u16 big-endian length prefix outside
-the cap; the envelope is the capped unit. Oversize length resets that stream; a malformed envelope
-within the cap is counted and dropped while the stream stays open. `PeerId(u64)` is the first eight
-bytes, big-endian, of SHA-256(libp2p `PeerId` bytes) for this run.
+`Libp2pLink` sends protocol messages up to 1200 B. Its stream uses a u16 big-endian length prefix
+outside the cap; the envelope is the capped unit. Oversize length resets that stream; a malformed
+envelope within the cap is counted and dropped while the stream stays open. `PeerId(u64)` is the
+first eight bytes, big-endian, of SHA-256(libp2p `PeerId` bytes) for this run.
 
 Dial directly using public-DHT providers or a manual address. Custom bootstrap addresses live
 only in a user TOML config; devnet supplies its own. Without custom config, Amino bootstrap and
@@ -94,19 +94,21 @@ The window thread holds the frontend model and its backend. The backend owns the
 one decoded-point cache, shared by erasing and painting. The frontend reads the board through a
 borrowed view and keeps its renderer, camera and unfinished stroke.
 
-The backend's net thread owns a Tokio current-thread runtime, `BoardSync`, and the `Link` adapter
-with its libp2p swarm. Bounded channels carry 64 commands and 256 events; a backend outbox holds up
+The backend's net thread owns a Tokio current-thread runtime, `BoardSync`, and the
+`Libp2pLink` adapter with its libp2p swarm. Bounded channels carry 64 commands and 256 events; a backend outbox holds up
 to 256 operations beyond the command channel (ADR 0033). Accepted local operations wait for
 `publish`, then wait in the outbox until the thread accepts them. The full sync log is not bounded
 by the outbox limit. Network events invoke a wake callback; the frontend supplies egui repaint.
 
-The net driver supplies injected `Time` to network maintenance. `Sim` in `wb-net` is an in-memory
-link with seeded loss, duplication, reordering, partitions and peer up/down events. The backend's
-simulation runs several peers, each with its own board and `BoardSync`, over `Sim` links on one
-thread with one clock; the same seed repeats the run. `wb-sim` runs random edits under faults,
-reports the ops each peer misses, then reconnects without faults and checks that the boards are
-equal. The real adapter is integrated in the ADR 0017 devnet for direct, manual, and LAN paths
-(ADR 0037).
+The net driver supplies injected `Time` to network maintenance. `Sim` in `wb-net` is a concrete
+in-memory transport with seeded loss, duplication, reordering, partitions and peer up/down events.
+It does not implement a shared `Link` trait with `Libp2pLink`; no shared conformance suite exists
+(ADR 0041). The backend's simulation runs several peers, each with its own `SimpleLocalBoard` and
+`BoardSync`, over `Sim` on one thread with one clock; the same seed repeats the run. `wb-sim` runs
+random edits under faults, reports the ops each peer misses, then reconnects without faults and
+checks that the boards are equal and no operations are missing. This simulation does not exercise
+`Backend`, bounded queues, or the net thread. The real adapter is integrated in the ADR 0017 devnet
+for direct, manual, and LAN paths (ADR 0037).
 
 ## Seams and concrete components
 
@@ -117,7 +119,7 @@ equal. The real adapter is integrated in the ADR 0017 devnet for direct, manual,
 | StrokeCache (concrete) | `DecodeAll`: unpack once on arrival, keep all | `ChunkWorkingSet`: resident chunks + margin, byte budget |
 | Camera (concrete) | `AffineCamera`: affine matrix (pan + zoom) | extract trait when another camera exists (ADR 0038) |
 | `StrokeCodec` | origin + plain `i32` offsets via postcard | point reduction → delta → bit packing |
-| `Link` | libp2p adapter | `Sim` (seeded loss/duplication/reordering/partitions), for simulation |
+| Network transport | `Libp2pLink` adapter | concrete `Sim` (seeded faults), for protocol simulation; no trait or shared suite (ADR 0041) |
 | `Discovery` | Kademlia rendezvous; manual join | LAN / virtual network |
 | Broadcast (part of `BoardSync`) | send to connected session peers | gossip (fanout k) |
 | `BoardSync` (concrete protocol owner) | best-effort broadcast; full op log on join and reconnect | — |
@@ -141,7 +143,7 @@ thread remain blocking; other facade calls do not block (ADR 0039).
    board, index and shared point cache. Drawing and erasing decode only through that cache.
 5. End-of-frame `publish` hands local ops to the net thread. `BoardSync` broadcasts and retains
    every op; join and reconnect resend the full log (ADR 0035). Loss can persist until then.
-6. Remote op → `Link` → `BoardSync` → backend event and wake → next `poll` applies it to the board,
+6. Remote op → transport → `BoardSync` → backend event and wake → next `poll` applies it to the board,
    index and cache and reports the changed area.
 
 The same flow as a sequence diagram → `docs/design/stroke-lifecycle.md`.

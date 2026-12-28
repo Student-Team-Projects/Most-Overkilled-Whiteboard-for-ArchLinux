@@ -1,7 +1,8 @@
 # Contract: `Link`
 
-Status: accepted · 2026-11-16 · carries protocol messages between peers (ADR 0032). Used by
-protocol drivers and `Sim`; protocol logic never touches the libp2p swarm.
+Status: accepted · 2026-11-16 · carries protocol messages between peers (ADR 0032). The
+`Libp2pLink` adapter carries protocol traffic in the application. The deterministic simulator
+uses the concrete `Sim` API; there is no shared `Link` trait (ADR 0041).
 
 ## Operations
 
@@ -34,24 +35,39 @@ protocol drivers and `Sim`; protocol logic never touches the libp2p swarm.
 - A bound on peer detection or reconnection time.
 - Cryptographic session-code authorization; discovery scoping does not prove knowledge of a secret.
 
-## Impls
+## Implementations
 
-| Layer | Impl |
+| Use | Implementation |
 |---|---|
-| M1 | libp2p adapter · `Sim` with seeded loss, duplication, reordering, partitions, and lifecycle events |
+| Application | `Libp2pLink`, backed by libp2p |
+| Deterministic simulation | concrete `Sim`, with seeded loss, duplication, reordering, partitions, and lifecycle events |
 
-## Conformance tests
+These implementations do not implement a common Rust trait, and there is no shared conformance
+suite. The tables below describe the intended behavior and where it is exercised; they do not
+claim that every behavior is tested against both implementations.
+
+## Coverage
 
 | Guarantee | Coverage |
 |---|---|
-| 1 | Sim conformance: `Received` complete messages under seeded loss, duplication, and reordering |
+| 1 | Simulation tests exercise complete messages under seeded loss, duplication, and reordering |
 | 2 | Devnet: an envelope up to 1200 bytes is delivered; an over-limit frame resets its stream |
 | 3 | Devnet: malformed envelope is counted and dropped; stream remains up |
-| 4 | Sim conformance: up/down events under partitions. Devnet: reconnect backoff, ~2 min expiry, and no replay after reconnect |
+| 4 | Simulation tests exercise up/down events under partitions. Devnet: reconnect backoff, ~2 min expiry, and no replay after reconnect |
 | 5 | A peer with a different code, reachable through the same DHT, gets no session and no `PeerUp` at either side because neither side opens one |
 | 5 | Same-code provider and explicit manual endpoint each establish a session; a provider already connected for DHT traffic still qualifies |
 | 5 | Inbound sessions are accepted regardless of code; no outbound session is opened without a same-code provider result or manual endpoint |
 | Integration | Devnet (ADR 0017, amended by ADR 0037): direct, manual, and LAN connectivity |
+
+The backend simulation exercises `SimpleLocalBoard` and `BoardSync` over `Sim`. It does not
+exercise `Backend`, bounded queues, or the net thread. The behavior of those components is covered
+by backend tests and the real adapter integration, not by `wb-sim`.
+
+For `Sim`, dropping a peer handle unregisters it and discards queued messages to and from it.
+Each currently connected neighbour gets one `PeerDown`; an already partitioned neighbour gets
+no duplicate notification. Sends to a departed id return `Disconnected`, and a later join receives
+a fresh id. `Simulation` drives only its own peers: settling ignores arrivals addressed to a live
+external handle, whose owner remains responsible for polling it.
 
 ## Thread boundary
 
