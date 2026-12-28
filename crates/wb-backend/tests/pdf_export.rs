@@ -1,4 +1,6 @@
-//! PDF export: which pages the dialog checks and what each exported page holds (ADR 0027).
+//! PDF export: which pages the file holds and what each exported page holds (ADR 0027).
+
+use std::collections::BTreeSet;
 
 use wb_backend::{Backend, EditOutcome, board::BoardView, board::DecodeAll, files};
 use wb_core::{
@@ -6,8 +8,9 @@ use wb_core::{
     WorldPos,
 };
 
+use crate::support::backend::offline_with_pages;
 use crate::support::config::{PDF_BLUE, PDF_RED, PDF_STROKE_WIDTH, PDF_TOLERANCE};
-use crate::support::pdf::{PdfPage, offline_backend};
+use crate::support::pdf::PdfPage;
 
 /// `offset`, in world units, from the top-left corner of `page`.
 fn on_page(page: Page, offset: (i64, i64)) -> WorldPos {
@@ -25,16 +28,8 @@ fn draw_on(backend: &mut Backend, page: Page, color: Rgba) {
     draw(backend, &points, color);
 }
 
-fn with_pages(count: u32) -> Backend {
-    let mut backend = offline_backend();
-    for _ in 1..count {
-        assert_eq!(backend.add_page(), EditOutcome::Done);
-    }
-    backend
-}
-
-fn export(backend: &mut Backend, pages: &[Page]) -> Vec<PdfPage> {
-    PdfPage::all_in(&files::pdf(backend.view(), pages))
+fn export<const N: usize>(backend: &mut Backend, pages: [Page; N]) -> Vec<PdfPage> {
+    PdfPage::all_in(&files::pdf(backend.view(), &BTreeSet::from(pages)))
 }
 
 fn assert_close(actual: &[f32], expected: &[f32]) {
@@ -50,11 +45,11 @@ fn rgb(Rgba([r, g, b, _]): Rgba) -> Vec<f32> {
 
 #[test]
 fn export_writes_one_landscape_a4_page_per_chosen_page_top_to_bottom() {
-    let mut backend = with_pages(3);
+    let mut backend = offline_with_pages(3);
     draw_on(&mut backend, Page(0), PDF_RED);
     draw_on(&mut backend, Page(2), PDF_BLUE);
 
-    let pages = export(&mut backend, &[Page(2), Page(0), Page(2)]);
+    let pages = export(&mut backend, [Page(2), Page(0)]);
 
     assert_eq!(pages.len(), 2);
     for page in &pages {
@@ -66,7 +61,7 @@ fn export_writes_one_landscape_a4_page_per_chosen_page_top_to_bottom() {
 
 #[test]
 fn a_stroke_keeps_its_place_colour_and_width_in_points() {
-    let mut backend = with_pages(2);
+    let mut backend = offline_with_pages(2);
     let points = [
         on_page(Page(1), (1600, 1600)),
         on_page(Page(1), (3200, 4800)),
@@ -74,7 +69,7 @@ fn a_stroke_keeps_its_place_colour_and_width_in_points() {
     ];
     draw(&mut backend, &points, PDF_RED);
 
-    let page = &export(&mut backend, &[Page(1)])[0];
+    let page = &export(&mut backend, [Page(1)])[0];
 
     assert_close(&page.operands("RG")[0], &rgb(PDF_RED));
     assert_close(&page.operands("w")[0], &[2.0]);
@@ -90,10 +85,10 @@ fn a_stroke_keeps_its_place_colour_and_width_in_points() {
 
 #[test]
 fn a_single_point_is_drawn_as_a_dot() {
-    let mut backend = offline_backend();
+    let mut backend = offline_with_pages(1);
     draw(&mut backend, &[on_page(Page(0), (1600, 1600))], PDF_RED);
 
-    let page = &export(&mut backend, &[Page(0)])[0];
+    let page = &export(&mut backend, [Page(0)])[0];
 
     assert_close(&page.operands("m")[0], &[100.0, 495.0]);
     assert_close(&page.operands("l")[0], &[100.0, 495.0]);
@@ -102,11 +97,11 @@ fn a_single_point_is_drawn_as_a_dot() {
 
 #[test]
 fn strokes_are_drawn_bottom_first() {
-    let mut backend = offline_backend();
+    let mut backend = offline_with_pages(1);
     draw_on(&mut backend, Page(0), PDF_RED);
     draw_on(&mut backend, Page(0), PDF_BLUE);
 
-    let page = &export(&mut backend, &[Page(0)])[0];
+    let page = &export(&mut backend, [Page(0)])[0];
 
     assert_eq!(page.operands("RG"), vec![rgb(PDF_RED), rgb(PDF_BLUE)]);
 }
@@ -127,17 +122,17 @@ fn a_stroke_whose_points_do_not_decode_is_left_out() {
         cache: &mut cache,
     };
 
-    let pages = PdfPage::all_in(&files::pdf(view, &[Page(0)]));
+    let pages = PdfPage::all_in(&files::pdf(view, &BTreeSet::from([Page(0)])));
 
     assert!(pages[0].operands("S").is_empty());
 }
 
 #[test]
 fn every_page_is_clipped_to_its_bounds_before_any_stroke() {
-    let mut backend = offline_backend();
+    let mut backend = offline_with_pages(1);
     draw_on(&mut backend, Page(0), PDF_RED);
 
-    let page = &export(&mut backend, &[Page(0)])[0];
+    let page = &export(&mut backend, [Page(0)])[0];
 
     let operators = page.operators();
     let clip = operators.iter().position(|&op| op == "W").expect("a clip");
@@ -152,21 +147,21 @@ fn every_page_is_clipped_to_its_bounds_before_any_stroke() {
 
 #[test]
 fn a_page_holds_only_the_strokes_that_reach_it() {
-    let mut backend = with_pages(2);
+    let mut backend = offline_with_pages(2);
     draw_on(&mut backend, Page(0), PDF_RED);
     draw_on(&mut backend, Page(1), PDF_BLUE);
 
-    let pages = export(&mut backend, &[Page(1)]);
+    let pages = export(&mut backend, [Page(1)]);
 
     assert_eq!(pages[0].operands("RG"), vec![rgb(PDF_BLUE)]);
 }
 
 #[test]
 fn an_empty_page_is_exported_blank() {
-    let mut backend = with_pages(2);
+    let mut backend = offline_with_pages(2);
     draw_on(&mut backend, Page(0), PDF_RED);
 
-    let pages = export(&mut backend, &[Page(1)]);
+    let pages = export(&mut backend, [Page(1)]);
 
     assert_eq!(pages.len(), 1);
     assert!(pages[0].operands("S").is_empty());
@@ -174,23 +169,26 @@ fn an_empty_page_is_exported_blank() {
 
 #[test]
 fn write_pdf_writes_the_same_bytes_to_the_file() {
-    let mut backend = offline_backend();
+    let mut backend = offline_with_pages(1);
     draw_on(&mut backend, Page(0), PDF_RED);
     let path = std::env::temp_dir().join(format!("wb-export-{}.pdf", std::process::id()));
 
-    files::write_pdf(backend.view(), &[Page(0)], &path).expect("written");
+    files::write_pdf(backend.view(), &BTreeSet::from([Page(0)]), &path).expect("written");
 
     let written = std::fs::read(&path).expect("readable");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(written, files::pdf(backend.view(), &[Page(0)]));
+    assert_eq!(
+        written,
+        files::pdf(backend.view(), &BTreeSet::from([Page(0)]))
+    );
 }
 
 #[test]
 fn write_pdf_reports_a_path_it_cannot_write() {
-    let mut backend = offline_backend();
+    let mut backend = offline_with_pages(1);
     let path = std::env::temp_dir()
         .join(format!("wb-missing-dir-{}", std::process::id()))
         .join("board.pdf");
 
-    assert!(files::write_pdf(backend.view(), &[Page(0)], &path).is_err());
+    assert!(files::write_pdf(backend.view(), &BTreeSet::from([Page(0)]), &path).is_err());
 }

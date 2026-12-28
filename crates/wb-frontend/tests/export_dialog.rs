@@ -1,34 +1,24 @@
 //! The PDF export dialog: the typed page list and the export it runs.
 
-use wb_backend::{Backend, EditOutcome, session::SessionCode};
+use std::collections::BTreeSet;
+
+use wb_backend::EditOutcome;
 use wb_core::{Page, WorldPos};
 use wb_frontend::export_dialog::{ExportDialog, PageListError};
 
-use crate::support::config::{AUTHOR, FACADE_CODE, RED, WIDTH};
-
-#[allow(clippy::expect_used)] // a fixture code that does not parse must fail the test
-fn backend_with_pages(count: u32) -> Backend {
-    let mut backend = Backend::offline(SessionCode::new(FACADE_CODE).expect("valid code"), AUTHOR);
-    for _ in 1..count {
-        assert_eq!(backend.add_page(), EditOutcome::Done);
-    }
-    backend
-}
-
-fn temp_pdf(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("wb-{name}-{}.pdf", std::process::id()))
-}
-
-fn typed(pages: &str) -> ExportDialog {
-    let mut dialog = ExportDialog::new(String::new());
-    pages.clone_into(&mut dialog.pages);
-    dialog
-}
+use crate::support::config::{RED, WIDTH};
+use crate::support::export_dialog::{backend_with_pages, temp_pdf, typed};
 
 #[test]
 fn a_blank_page_list_exports_every_page() {
-    assert_eq!(typed("").chosen(3), Ok(vec![Page(0), Page(1), Page(2)]));
-    assert_eq!(typed("  ").chosen(2), Ok(vec![Page(0), Page(1)]));
+    assert_eq!(
+        typed("").chosen(3),
+        Ok(BTreeSet::from([Page(0), Page(1), Page(2)]))
+    );
+    assert_eq!(
+        typed("  ").chosen(2),
+        Ok(BTreeSet::from([Page(0), Page(1)]))
+    );
 }
 
 #[test]
@@ -38,22 +28,28 @@ fn a_new_dialog_starts_with_a_blank_page_list() {
 
 #[test]
 fn page_numbers_count_from_one() {
-    assert_eq!(typed("2").chosen(3), Ok(vec![Page(1)]));
-    assert_eq!(typed("1, 3").chosen(3), Ok(vec![Page(0), Page(2)]));
+    assert_eq!(typed("2").chosen(3), Ok(BTreeSet::from([Page(1)])));
+    assert_eq!(
+        typed("1, 3").chosen(3),
+        Ok(BTreeSet::from([Page(0), Page(2)]))
+    );
 }
 
 #[test]
 fn a_range_includes_both_ends() {
-    assert_eq!(typed("2-4").chosen(5), Ok(vec![Page(1), Page(2), Page(3)]));
-    assert_eq!(typed("3-3").chosen(5), Ok(vec![Page(2)]));
+    assert_eq!(
+        typed("2-4").chosen(5),
+        Ok(BTreeSet::from([Page(1), Page(2), Page(3)]))
+    );
+    assert_eq!(typed("3-3").chosen(5), Ok(BTreeSet::from([Page(2)])));
     assert_eq!(typed("1-5").chosen(5).map(|pages| pages.len()), Ok(5));
 }
 
 #[test]
-fn pages_come_out_top_to_bottom_each_once() {
+fn overlapping_and_repeated_items_name_each_page_once() {
     assert_eq!(
         typed("4, 1-2, 2, 3-4").chosen(4),
-        Ok(vec![Page(0), Page(1), Page(2), Page(3)])
+        Ok(BTreeSet::from([Page(0), Page(1), Page(2), Page(3)]))
     );
 }
 
@@ -61,7 +57,7 @@ fn pages_come_out_top_to_bottom_each_once() {
 fn spaces_around_numbers_dashes_and_commas_are_ignored() {
     assert_eq!(
         typed(" 1 - 2 ,4 ").chosen(4),
-        Ok(vec![Page(0), Page(1), Page(3)])
+        Ok(BTreeSet::from([Page(0), Page(1), Page(3)]))
     );
 }
 
@@ -114,7 +110,10 @@ fn export_writes_the_chosen_pages_to_the_typed_path() {
 
     let written = std::fs::read(&path).expect("written");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(written, wb_backend::files::pdf(backend.view(), &[Page(1)]));
+    assert_eq!(
+        written,
+        wb_backend::files::pdf(backend.view(), &BTreeSet::from([Page(1)]))
+    );
     assert_eq!(dialog.problem(), None);
 }
 

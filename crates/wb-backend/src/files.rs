@@ -1,6 +1,6 @@
 //! Save, load, and PDF operations for whiteboard boards.
 
-use std::{io, path::Path};
+use std::{collections::BTreeSet, io, path::Path};
 
 use pdf_writer::types::{LineCapStyle, LineJoinStyle};
 use pdf_writer::{Content, Pdf, Rect, Ref};
@@ -8,7 +8,7 @@ use wb_core::{Board, Intersects, Page, Rgba, Stroke, StrokePoints, WorldPos};
 
 use crate::board::BoardView;
 
-/// A vector PDF of `pages`, top to bottom whatever their order in `pages`, each once: one PDF
+/// A vector PDF of `pages`, top to bottom: one PDF
 /// page per board page, of the board page's size in points (landscape A4, 842 × 595 pt), holding
 /// the visible strokes that reach it, bottom first, in their colour, with width in points equal to
 /// world width / [`Page::UNITS_PER_POINT`] and round caps and joins, clipped to the page. Strokes
@@ -16,16 +16,14 @@ use crate::board::BoardView;
 ///
 /// See also: ADR 0027.
 #[must_use]
-pub fn pdf(mut view: BoardView<'_>, pages: &[Page]) -> Vec<u8> {
-    let mut pages = pages.to_vec();
-    pages.sort_unstable();
-    pages.dedup();
-
-    let mut ids = (1..).map(Ref::new);
-    let mut next_id = || ids.next().unwrap_or(Ref::new(i32::MAX));
-    let catalog = next_id();
-    let page_tree = next_id();
-    let page_ids: Vec<(Ref, Ref)> = pages.iter().map(|_| (next_id(), next_id())).collect();
+pub fn pdf(mut view: BoardView<'_>, pages: &BTreeSet<Page>) -> Vec<u8> {
+    let mut next_ref = Ref::new(1);
+    let catalog = next_ref.bump();
+    let page_tree = next_ref.bump();
+    let page_ids: Vec<(Ref, Ref)> = pages
+        .iter()
+        .map(|_| (next_ref.bump(), next_ref.bump()))
+        .collect();
 
     let mut pdf = Pdf::new();
     pdf.catalog(catalog).pages(page_tree);
@@ -50,7 +48,7 @@ pub fn pdf(mut view: BoardView<'_>, pages: &[Page]) -> Vec<u8> {
 /// # Errors
 ///
 /// The file system's error if `path` cannot be written.
-pub fn write_pdf(view: BoardView<'_>, pages: &[Page], path: &Path) -> io::Result<()> {
+pub fn write_pdf(view: BoardView<'_>, pages: &BTreeSet<Page>, path: &Path) -> io::Result<()> {
     std::fs::write(path, pdf(view, pages))
 }
 

@@ -1,6 +1,6 @@
 //! The PDF export dialog: which pages go into the file and where it is written.
 
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use thiserror::Error;
 use wb_backend::{board::BoardView, files};
@@ -52,17 +52,17 @@ impl ExportDialog {
         }
     }
 
-    /// The pages `pages` names on a board of `page_count` pages, top to bottom, each once.
+    /// The pages `pages` names on a board of `page_count` pages.
     ///
     /// # Errors
     ///
     /// The first item that is not a page number or range, names a page outside 1 to
     /// `page_count`, or is a range that runs backwards.
-    pub fn chosen(&self, page_count: u32) -> Result<Vec<Page>, PageListError> {
+    pub fn chosen(&self, page_count: u32) -> Result<BTreeSet<Page>, PageListError> {
         if self.pages.trim().is_empty() {
             return Ok((0..page_count).map(Page).collect());
         }
-        let mut pages = Vec::new();
+        let mut pages = BTreeSet::new();
         for item in self.pages.split(',') {
             let (first, last) = page_range(item.trim())?;
             for page in [first, last] {
@@ -78,8 +78,6 @@ impl ExportDialog {
             }
             pages.extend((first - 1..last).map(Page));
         }
-        pages.sort_unstable();
-        pages.dedup();
         Ok(pages)
     }
 

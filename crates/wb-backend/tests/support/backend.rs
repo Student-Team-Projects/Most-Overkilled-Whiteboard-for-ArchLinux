@@ -5,15 +5,25 @@
 
 use std::time::{Duration, Instant};
 
-use wb_backend::Backend;
 use wb_backend::config::{NET_OUTBOX_LIMIT, PIECE_BUDGET_BYTES};
+use wb_backend::session::SessionCode;
 use wb_backend::session::StartChoice;
 use wb_backend::session::net_thread::Dht;
+use wb_backend::{Backend, EditOutcome};
 use wb_core::{Raw, StrokeCodec, WorldPos};
 
 use super::config::{
-    LONG_STROKE_POINTS, LONG_STROKE_STEP, NET_LISTEN, NET_POLL, NET_SYNC_WAIT, SYNC_CODE,
+    AUTHOR, LONG_STROKE_POINTS, LONG_STROKE_STEP, NET_LISTEN, NET_POLL, NET_SYNC_WAIT, SYNC_CODE,
 };
+
+/// A backend with no network and `page_count` pages, so every edit goes straight onto its board.
+pub fn offline_with_pages(page_count: u32) -> Backend {
+    let mut backend = Backend::offline(SessionCode::new(SYNC_CODE).unwrap(), AUTHOR);
+    for _ in 1..page_count {
+        assert_eq!(backend.add_page(), EditOutcome::Done);
+    }
+    backend
+}
 
 /// Two facade clients joined at Alice's ephemeral loopback address.
 pub struct Pair {

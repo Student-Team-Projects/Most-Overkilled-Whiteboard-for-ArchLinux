@@ -3,20 +3,6 @@
 // A PDF the tests cannot read back must fail the test immediately.
 #![allow(clippy::unwrap_used)]
 
-use wb_backend::{Backend, session::StartChoice};
-use wb_core::PeerId;
-
-use super::config::SYNC_CODE;
-
-/// A board with no network, so every edit goes straight onto it.
-pub fn offline_backend() -> Backend {
-    let code = StartChoice::new_board(SYNC_CODE)
-        .unwrap()
-        .session_code()
-        .clone();
-    Backend::offline(code, PeerId(1))
-}
-
 /// One page of a PDF.
 pub struct PdfPage {
     /// The page's `MediaBox`: left, bottom, right, top, in points.
