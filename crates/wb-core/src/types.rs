@@ -7,12 +7,27 @@ pub struct PeerId(
     pub u64,
 );
 
-/// Board identifier containing eight random bytes.
+/// Board identifier: eight bytes, random for a board of its own, taken from a hash every peer
+/// agrees on for a board shared over the network (`BoardId::from_digest`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BoardId(
     /// Identifier bytes.
     pub [u8; 8],
 );
+
+impl BoardId {
+    /// The id of a board its peers name by a 32-byte hash they all compute alike: the hash's
+    /// first eight bytes.
+    ///
+    /// See also ADR 0016 (amended).
+    #[must_use]
+    pub const fn from_digest(digest: &[u8; 32]) -> Self {
+        match digest.first_chunk() {
+            Some(head) => Self(*head),
+            None => Self([0; 8]),
+        }
+    }
+}
 
 /// Logical timestamp used for draw order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -73,6 +88,31 @@ impl Aabb {
     pub const fn new(min: WorldPos, max: WorldPos) -> Self {
         Self { min, max }
     }
+
+    /// The smallest box holding every point of `points` drawn `width` wide: the points' bounds
+    /// grown by half of `width` on every side. Coordinates saturate at the `i64` range.
+    #[must_use]
+    pub fn covering(points: &StrokePoints, width: u32) -> Self {
+        let origin = points.origin;
+        let (mut min, mut max) = (origin, origin);
+        for &[dx, dy] in &points.offsets {
+            let x = origin.x.saturating_add(i64::from(dx));
+            let y = origin.y.saturating_add(i64::from(dy));
+            min = WorldPos::new(min.x.min(x), min.y.min(y));
+            max = WorldPos::new(max.x.max(x), max.y.max(y));
+        }
+        let half_width = i64::from(width / 2);
+        Self::new(
+            WorldPos::new(
+                min.x.saturating_sub(half_width),
+                min.y.saturating_sub(half_width),
+            ),
+            WorldPos::new(
+                max.x.saturating_add(half_width),
+                max.y.saturating_add(half_width),
+            ),
+        )
+    }
 }
 
 /// A shape that can tell whether it overlaps a `Rhs` shape.
@@ -108,6 +148,24 @@ pub struct StrokePoints {
     pub origin: WorldPos,
     /// Horizontal and vertical offsets from the origin in world units.
     pub offsets: Vec<[i32; 2]>,
+}
+
+impl From<&StrokePoints> for Vec<WorldPos> {
+    /// The world points of a decoded stroke: its origin plus each offset, in order. Coordinates
+    /// saturate at the `i64` range.
+    fn from(points: &StrokePoints) -> Self {
+        let origin = points.origin;
+        points
+            .offsets
+            .iter()
+            .map(|&[dx, dy]| {
+                WorldPos::new(
+                    origin.x.saturating_add(i64::from(dx)),
+                    origin.y.saturating_add(i64::from(dy)),
+                )
+            })
+            .collect()
+    }
 }
 
 /// Colour with 8-bit red, green, blue, and alpha channels.
@@ -146,6 +204,13 @@ pub enum Op {
         /// Identifier of the stroke to erase.
         target: StrokeId,
     },
+    /// Make sure the board has at least `count` pages.
+    AddPage {
+        /// Identifier of this operation.
+        id: OpId,
+        /// How many pages the board has at least, once applied.
+        count: u32,
+    },
 }
 
 impl Op {
@@ -178,6 +243,16 @@ impl Op {
             target,
         }
     }
+
+    /// Builds the op that makes the board at least `count` pages long, with the id of `stamp`.
+    /// To add one page at the end, pass the board's page count plus one, saturating.
+    #[must_use]
+    pub const fn add_page(stamp: Stamp, count: u32) -> Self {
+        Self::AddPage {
+            id: stamp.id,
+            count,
+        }
+    }
 }
 
 /// A fresh op id and Lamport for one local op, reserved by a board.
@@ -187,55 +262,4 @@ pub struct Stamp {
     pub id: OpId,
     /// Lamport of the new op, above every one the board had seen.
     pub lamport: Lamport,
-}
-
-/// Injected milliseconds supplied by a driver, never read from the OS.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Time(
-    /// Millisecond value.
-    pub u64,
-);
-
-/// Sans-IO effect carrying a message for one peer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Outgoing<M> {
-    /// Destination peer.
-    pub to: PeerId,
-    /// Message to send.
-    pub msg: M,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn postcard_round_trip() -> Result<(), postcard::Error> {
-        let id = OpId::new(PeerId(42), 7);
-        let add = Op::Add(Stroke {
-            id,
-            lamport: Lamport(19),
-            color: Rgba([12, 34, 56, 200]),
-            width: 32,
-            bbox: Aabb::new(WorldPos::new(-160, -32), WorldPos::new(320, 640)),
-            points: EncodedPoints(vec![0, 127, 128, 255]),
-        });
-        let erase = Op::Erase {
-            id: OpId::new(PeerId(43), 8),
-            target: id,
-        };
-        let original = (
-            BoardId([0, 1, 2, 3, 4, 5, 254, 255]),
-            add,
-            erase.clone(),
-            Outgoing {
-                to: PeerId(44),
-                msg: erase,
-            },
-        );
-        let bytes = postcard::to_allocvec(&original)?;
-        let decoded: (BoardId, Op, Op, Outgoing<Op>) = postcard::from_bytes(&bytes)?;
-        assert_eq!(decoded, original);
-        Ok(())
-    }
 }

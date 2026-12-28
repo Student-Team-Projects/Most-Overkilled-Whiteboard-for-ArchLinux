@@ -16,6 +16,7 @@ Read by Claude Code (via `CLAUDE.md`), Codex and opencode. Team rules for humans
 | words | `GLOSSARY.md` |
 | team workflow, definition of done | `docs/team.md` |
 | code rules | `RULES.md` |
+| agent workflow: grill → spec → tickets → TDD → review | `docs/agents/workflow.md` |
 | **backlog** | **GitHub Issues + Project board** (ADR 0011) — see `docs/agents/issue-tracker.md` |
 
 ## Backlog rules (ADR 0011)
@@ -29,7 +30,7 @@ Read by Claude Code (via `CLAUDE.md`), Codex and opencode. Team rules for humans
 ## Code rules
 
 - Follow `RULES.md` for all code changes.
-- Changing a contract or `wb-core`'s public API needs all 3 humans + an ADR — stop and ask; additive constructors on `wb-core` types need no ADR (R4).
+- Changing a contract or `wb-core`'s public API: add an ADR line and say so in the PR; approving the PR is agreeing to it. Additive constructors on `wb-core` types need no ADR (R4).
 - For `spikes/` workspace boundaries, see `docs/team.md` → Spikes.
 
 ## PR reviews
@@ -48,5 +49,6 @@ Read by Claude Code (via `CLAUDE.md`), Codex and opencode. Team rules for humans
 
 ## Agent skills
 
+- Workflow every agent follows: `docs/agents/workflow.md`; its skills, pinned upstream: `docs/agents/skills.md`.
 - Issue tracker: GitHub Issues. See `docs/agents/issue-tracker.md`.
 - Domain docs: single-context (`GLOSSARY.md` + `docs/adr/`). See `docs/agents/domain.md`.

@@ -1,118 +1,144 @@
 # Architecture
 
-The structure we build once and keep: crates, seams, and what each seam starts as and grows into.
-Intent → `docs/README.md` · decisions → `docs/adr/` · words → `GLOSSARY.md` ·
-what each seam must do → `docs/contracts/` · diagrams of complex topics → `docs/design/`.
+Crates, seams, and runtime structure. Intent → `docs/README.md` · decisions → `docs/adr/` · words →
+`GLOSSARY.md` · contracts → `docs/contracts/` · complex flows → `docs/design/`.
 
-## Overview in diagrams
-
-Crates and who may depend on whom (arrow = "depends on"; `wb-core` knows no IO, egui or sockets):
+## Crates and dependencies
 
 ```mermaid
 flowchart TD
-    app["wb-app (binary)"]
-    net["wb-net"]
-    core["wb-core"]
-    eframe(["eframe"])
-    egui(["egui"])
-    app --> net
-    app --> core
-    app --> eframe
-    app --> egui
+    app["wb-app · launcher: main, --logs"] --> fe["wb-frontend: window, tools, camera, renderer"]
+    fe --> be["wb-backend: board · session · files"]
+    fe --> core["wb-core: types, CRDT board, codec, index"]
+    be --> net["wb-net: wire format, Link, discovery, Time"]
+    be --> core
     net --> core
+    fe --> gui["eframe / egui"]
+    net --> p2p["libp2p"]
 ```
 
-Seams on the local side — layer 0 is the oracle, the arrow is the later fast impl (milestone):
+An arrow means “imports”. `wb-core` imports none of our crates; `wb-frontend` never imports
+`wb-net`; nothing below the frontend imports egui.
+
+## Runtime ownership
 
 ```mermaid
 flowchart LR
-    si0["SpatialIndex: LinearIndex · M0"] -->|M4| si1["QuadTree"]
-    sc0["StrokeCache: DecodeAll · M0"] -->|M4| sc1["ChunkWorkingSet"]
-    sr0["StrokeRenderer: Naive · M0"] -->|M4| sr1["ChunkMesh → ChunkTexture"]
-    cd0["StrokeCodec: Raw · M0"] -->|M4| cd1["Packed"]
-    cam["Camera: one impl · M0"]
-```
-
-Seams on the network side:
-
-```mermaid
-flowchart LR
-    tr["Transport: Udp + Sim · M1"]
-    di0["Discovery: candidates + STUN punching · M1 · DHT feeds candidates from the driver"] -->|M4| di1["LAN / virtual network"]
-    br0["Broadcast: SendToAll · M1"] -->|M4| br1["Gossip"]
-    ae0["AntiEntropy: FullSet · M2"] -->|later| ae1["VersionVector"]
-```
-
-Runtime (ADR 0004): main and net threads in the app, plus the DHT threads (ADR 0025); the simulator drives the same sans-IO protocol code:
-
-```mermaid
-flowchart LR
-    subgraph appproc["wb-app process"]
-        subgraph mainth["main thread"]
-            ui["egui UI + tools"] --> board["Board replica"]
-            board --> rend["StrokeRenderer"]
-        end
-        subgraph netth["net thread"]
-            drv["driver: Time + datagrams"] --> proto["sans-IO protocol: Discovery · Broadcast · AntiEntropy"]
-        end
-        mainth -->|"channel: local ops, commands"| netth
-        netth -->|"channel: remote ops, events + repaint"| mainth
-        drv <-->|"Transport: Udp"| udp[("UDP")]
-        dht["DHT threads: mainline"] -->|"channel: candidates"| drv
+    subgraph win["window thread"]
+        tools["wb-frontend: tools + controller"]
+        paint["wb-frontend: canvas + renderer"]
+        facade["wb-backend: Backend"]
+        board["board: CRDT + index + point cache"]
+        outbox["outbox ≤ 256 ops"]
     end
-    subgraph simproc["wb-sim binary (wb-net)"]
-        sdrv["sim driver: simulated Time"] --> sproto["same sans-IO protocol"]
-        sdrv <-->|"Transport: Sim, seeded chaos"| chaos[("loss · latency · partitions")]
+    subgraph nett["net thread · owned by wb-backend"]
+        sync["BoardSync: full op log"]
+        link["wb-net: Libp2pLink"]
     end
+    peers(("peers"))
+    tools -->|"1 edit, world units"| facade
+    facade -->|"2 stamp + apply"| board
+    board -->|"3 borrowed view"| paint
+    facade -->|"4 publish, end of frame"| outbox
+    outbox -->|"5 bounded channel"| sync
+    sync -->|"6 packet ≤ 1200 B"| link
+    link <-->|"7 QUIC"| peers
+    link -->|"8 LinkEvent"| sync
+    sync -->|"9 remote Op + wake"| facade
+    facade -.->|"status · Wait · changed area"| tools
 ```
 
-Channel details (bounded or not, crate) are open in G21. The app net thread uses a blocking UDP
-socket with timers.
+Steps 1–2 apply a local edit; 3 paints it in the same frame; 4–7 send it after paint. Steps 7–9
+carry a remote op, which the next `poll` applies to the board. On join and reconnect `BoardSync`
+resends its whole log through 6–7 (ADR 0035).
 
-## Layering rule
+## Crates
 
-Every performance idea lives behind a **seam** (a trait). Layer 0 is the simplest correct impl and
-stays forever as the **oracle**: the fast impl must pass the same test suite and agree with the
-oracle on random inputs, and must show a benchmark win, before it replaces layer 0 as the default.
-
-## Crates (Cargo workspace, `crates/<name>`)
-
-| Crate | Contents | Depends on |
+| Crate | Contents | Direct dependencies of ours |
 |---|---|---|
-| `wb-core` | geometry, `Stroke`, `StrokeId`, `Board` CRDT state + `merge`, ops, pages, `StrokeCodec` + postcard format, `SpatialIndex` seam | serde, postcard, thiserror, xxhash-rust |
-| `wb-net` | sans-IO protocol, `Transport` seam + UDP/Sim drivers, discovery, broadcast, anti-entropy, deterministic sim module and `wb-sim` binary | core |
-| `wb-app` | the binary: eframe window, tools, menu + connect modal, threads, save/load, join flow, `Camera`, `StrokeRenderer` + `StrokeCache`, chunks, PDF export | core, net, eframe/egui |
+| `wb-core` | shared geometry, board state, ops, pages, codec and spatial index | none |
+| `wb-net` | wire format, `Link`, libp2p adapter, discovery and injected `Time` | core |
+| `wb-backend` | board editing, index and shared point cache; session start, net thread, queues and `BoardSync`; files module for save/load and PDF; `wb-sim` entry | core, net |
+| `wb-frontend` | window, tools, camera, renderer and views | core, backend |
+| `wb-app` | `wb` launcher and `--logs` setup | frontend |
 
-Rule: `wb-core` knows nothing about IO, egui or sockets; sockets and threads live only in `wb-net` drivers and `wb-app`.
+`wb-core` knows no IO, GUI, or sockets. Network adapters belong to `wb-net`; the backend owns the
+board and session thread. Save/load and PDF belong in the backend when implemented; the frontend
+shows dialogs. Only the frontend depends on eframe/egui. The launcher starts its library entry.
 
-## Seams
+The layering rule is direct: core imports none of our crates; net imports core; backend imports
+core and net; frontend imports core and backend, never net; launcher imports frontend. Nothing below
+the frontend imports egui. Contracts live in `docs/contracts/`. Backend, camera, cache, renderer,
+`LocalBoard`, `Controller`, and `InboxOperations` use concrete types until a second implementation
+exists (ADR 0038, 0039).
 
-| Seam | Layer 0 (simple) | Later layer (fast) |
+## Network seams
+
+`Link` sends protocol messages up to 1200 B. Its stream uses a u16 big-endian length prefix outside
+the cap; the envelope is the capped unit. Oversize length resets that stream; a malformed envelope
+within the cap is counted and dropped while the stream stays open. `PeerId(u64)` is the first eight
+bytes, big-endian, of SHA-256(libp2p `PeerId` bytes) for this run.
+
+Dial directly using public-DHT providers or a manual address. Custom bootstrap addresses live
+only in a user TOML config; devnet supplies its own. Without custom config, Amino bootstrap and
+manual join remain available. Manual join accepts `join <code> [ip:port | multiaddr]`;
+`ip:port` maps to `/ip4/<ip>/udp/<port>/quic-v1`. Relay, AutoNAT, and DCUtR are deferred (ADR 0037).
+
+Only same-code DHT providers and explicit manual endpoints qualify for board-protocol sessions
+(ADR 0036). Bootstrap/routing peers alone receive no board traffic; `ForeignBoard` filtering is a
+separate envelope check.
+
+## Runtime and simulation
+
+The window thread holds the frontend model and its backend. The backend owns the board, index and
+one decoded-point cache, shared by erasing and painting. The frontend reads the board through a
+borrowed view and keeps its renderer, camera and unfinished stroke.
+
+The backend's net thread owns a Tokio current-thread runtime, `BoardSync`, and the `Link` adapter
+with its libp2p swarm. Bounded channels carry 64 commands and 256 events; a backend outbox holds up
+to 256 operations beyond the command channel (ADR 0033). Accepted local operations wait for
+`publish`, then wait in the outbox until the thread accepts them. The full sync log is not bounded
+by the outbox limit. Network events invoke a wake callback; the frontend supplies egui repaint.
+
+The net driver supplies injected `Time` to network maintenance. A deterministic `Sim` link and
+simulation driver are planned, but are not implemented. `wb-sim` is currently an empty binary entry
+in the backend. The real adapter is integrated in the ADR 0017 devnet for direct, manual, and LAN
+paths (ADR 0037).
+
+## Seams and concrete components
+
+| Component | Layer 0 (simple) | Later layer (fast) |
 |---|---|---|
 | `SpatialIndex` | `Vec` + linear scan | quadtree |
-| `StrokeRenderer` | egui painter, every visible stroke, every frame | cached chunk meshes → chunk textures (wgpu) |
-| `StrokeCache` | `DecodeAll`: unpack once on arrival, keep all | `ChunkWorkingSet`: resident chunks + margin, byte budget |
-| `Camera` | affine matrix (pan + zoom) from day 1 | — (already cheap) |
+| StrokeRenderer (concrete) | egui painter, every visible stroke, every frame | cached chunk meshes → chunk textures (wgpu) |
+| StrokeCache (concrete) | `DecodeAll`: unpack once on arrival, keep all | `ChunkWorkingSet`: resident chunks + margin, byte budget |
+| Camera (concrete) | `AffineCamera`: affine matrix (pan + zoom) | extract trait when another camera exists (ADR 0038) |
 | `StrokeCodec` | origin + plain `i32` offsets via postcard | point reduction → delta → bit packing |
-| `Transport` | real UDP socket (`Udp`) · `Sim` (seeded loss/latency/duplication/partition) | — |
-| `Discovery` | candidates (manual ip:port; DHT from the driver) + STUN punching (M1) | LAN / virtual network (M4) |
-| `Broadcast` | send to every known peer | gossip (fanout k) |
-| `AntiEntropy` | exchange full id sets | compact digests (version vectors / hashes) |
+| `Link` | libp2p adapter | `Sim` (seeded loss/duplication/reordering/partitions), planned |
+| `Discovery` | Kademlia rendezvous; manual join | LAN / virtual network |
+| Broadcast (part of `BoardSync`) | send to connected session peers | gossip (fanout k) |
+| `BoardSync` (concrete protocol owner) | best-effort broadcast; full op log on join and reconnect | — |
 
 ## Runtime (ADR 0004)
 
-The protocol is a pure state machine: `handle(event, now) → Vec<Outgoing>`. The net thread and the
-deterministic sim module are two drivers of the same code.
+Each frame calls backend `poll`, retries a waiting frontend stroke, reads status, handles toolbar
+and canvas input, paints from the borrowed view, and finally calls `publish`. The backend reports
+when another frame is needed to retry sends or waiting input. Opening and dropping its network
+thread remain blocking; other facade calls do not block (ADR 0039).
 
 ## Data flow: drawing a stroke
 
-1. Pointer down/move → points collected in screen space → camera inverse → `i64` world space.
-2. Pointer up → codec simplifies and encodes into one or more pieces (ADR 0005, 0014; stays
-   encoded in memory). For each piece: compute its bounding box → `Board::stamp` reserves the `OpId`
-   (ADR 0009) and Lamport timestamp (ADR 0008) → `Op::add` → `Board::apply` → insert into the
-   spatial index → broadcast.
-3. Anti-entropy heals anything broadcast lost (ADR 0003).
-4. Remote op → net → main → `Board::apply` → index + invalidate the affected area.
-5. Drawing and erasing read unpacked points only through `StrokeCache` (ADR 0018).
+1. `poll` applies queued remote ops, updates status, flushes sends and measures this frame's edit
+   room; the frontend then retries any finished stroke that was waiting for room.
+2. Pointer down/move → points collected in screen space → camera inverse → `i64` world space.
+3. Pointer up → backend edit → codec simplifies and encodes into pieces (ADR 0005, 0014). All
+   pieces fit the frame budget or none are added. Each accepted piece gets its bounding box,
+   reserved op id and Lamport stamp (ADR 0008, 0009), then is applied to the board and index.
+4. Paint takes the backend's changed area to invalidate the frontend renderer, then borrows the
+   board, index and shared point cache. Drawing and erasing decode only through that cache.
+5. End-of-frame `publish` hands local ops to the net thread. `BoardSync` broadcasts and retains
+   every op; join and reconnect resend the full log (ADR 0035). Loss can persist until then.
+6. Remote op → `Link` → `BoardSync` → backend event and wake → next `poll` applies it to the board,
+   index and cache and reports the changed area.
 
 The same flow as a sequence diagram → `docs/design/stroke-lifecycle.md`.

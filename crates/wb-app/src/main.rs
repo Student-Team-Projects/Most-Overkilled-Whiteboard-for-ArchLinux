@@ -1,16 +1,26 @@
-//! The whiteboard desktop application.
+//! Opens the whiteboard window, with optional stderr logs.
 
-struct EmptyApp;
+use crate::config::DEFAULT_LOG_FILTER;
+use tracing_subscriber::EnvFilter;
 
-impl eframe::App for EmptyApp {
-    fn ui(&mut self, _ui: &mut eframe::egui::Ui, _frame: &mut eframe::Frame) {}
+mod config;
+
+/// With `--logs` among the arguments, prints the logs of every crate, libp2p's too, to stderr.
+fn print_logs_if_asked() {
+    if !std::env::args()
+        .skip(1)
+        .any(|argument| argument == "--logs")
+    {
+        return;
+    }
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER));
+    if let Err(error) = tracing_subscriber::fmt().with_env_filter(filter).try_init() {
+        eprintln!("logs not available: {error}");
+    }
 }
 
-fn main() -> eframe::Result {
-    let options = eframe::NativeOptions::default();
-    eframe::run_native(
-        "Most Overkilled Whiteboard",
-        options,
-        Box::new(|_creation_context| Ok(Box::new(EmptyApp))),
-    )
+fn main() -> Result<(), wb_frontend::RunError> {
+    print_logs_if_asked();
+    wb_frontend::run()
 }

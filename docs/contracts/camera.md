@@ -1,7 +1,7 @@
 # Contract: `Camera`
 
-Status: agreed 2026-10-20 · World ↔ screen transform for pan and zoom. A concrete type (an affine matrix).
-Format → `README.md` here.
+Status: amended · 2026-12-03 · ADR 0038. Concrete `AffineCamera` transforms world ↔ screen
+for pan and zoom. Extract a trait when a second implementation exists. Format → `README.md` here.
 
 ## Operations
 

@@ -1,20 +1,22 @@
 # Roadmap
 
-Milestones until the end of semester and done-criteria. Status lives on the board. Per-feature specs →
+Milestones until the final demo and done-criteria. Status lives on the board. Per-feature specs →
 `docs/features/<slug>/` · open items → https://github.com/orgs/Student-Team-Projects/projects/6.
 
-Week 1 = 2026-10-13. Winter break (≈ 22.12–04.01) is buffer, not planned work.
-MVP = M0–M1, functional first, layer 0 everywhere; M2–M3 harden; M4 optimises.
+The remaining work runs through the winter break. The MVP is functional first, with layer 0
+everywhere; later work hardens the MVP and prepares the demos.
 
-| Milestone | Weeks | Done when |
+## FINAL RUSH
+
+| Checkpoint | Due | Done when |
 |---|---|---|
-| **M0 Local paged whiteboard** | 1–3 (→ 02.11) | CI green; contracts agreed; one window: draw in colours, whole-stroke eraser, pan/zoom over A4 pages, add page — all through layer 0; devnet |
-| **M1 MVP: two peers over the internet** | 4–5 (→ 16.11) | envelope + UDP + SendToAll + net thread; STUN + DHT rendezvous + manual ip:port join; start menu + connect modal; PDF export of non-empty pages; 2 peers on different networks draw together |
-| **M2 Bulletproof** | 6–7 (→ 30.11) | anti-entropy (incl. range hashes G27); late join; save/load; join flow (ADR 0006); sim with loss/latency/partitions converges |
-| **M3 Polish + stakeholder demo** | 8–10 (→ 21.12) | UX polish, hardening, bug bash; stakeholder demo of MVP before the break |
-| **M4 Post-MVP: fast + distributed** | 11–12 (→ 11.01) | infinite canvas; quadtree; chunk rendering; Packed codec; ChunkWorkingSet; LAN discovery; virtual network; gossip; 100-bot sim; benchmarks |
-| **M5 Final demo** | 13–14 (→ 25.01) | demo script, report with numbers |
+| **Architecture** | 2027-01-06 | The five-crate migration is complete, the layering is documented, and all workspace checks pass. |
+| **MVP** | 2027-01-11 | With green CI and agreed contracts, one window supports coloured drawing, whole-stroke erasing, pan/zoom over A4 pages and adding pages through layer 0; the envelope, `Link`, and `BoardSync` support session-code rendezvous and direct, manual, and LAN connections with Noise encryption, proven by devnet, and the start menu, connect modal and PDF export of non-empty pages work. |
+| **Stakeholder demo** | 2027-01-18 | Save/load and full-log catch-up on join and reconnect work; simulation checks convergence after successful catch-up and missing ops under loss; the MVP has passed a bug bash and is ready for stakeholders. |
+| **Final demo** | 2027-01-25 | The demo script and report with measured results are ready. |
 
 ## Cut line
 
-Cut M4 from the bottom up. M0–M3 (the MVP, hardened) is what we defend.
+Relay, AutoNAT, DCUtR, and different-network relay proofs remain deferred (ADR 0037). Keep the
+MVP and its hardening ahead of post-MVP performance and distribution work. Open items stay on the
+board (ADR 0011); this roadmap records checkpoints, not a task list.

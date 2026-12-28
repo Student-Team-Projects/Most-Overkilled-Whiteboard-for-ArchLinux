@@ -6,36 +6,43 @@ Overview → `docs/architecture.md` · convergence details → `sync-and-converg
 ```mermaid
 sequenceDiagram
     actor User
-    participant App as wb-app tools
+    participant Front as wb-frontend tools
+    participant Backend as wb-backend
     participant Cam as Camera
     participant Codec as StrokeCodec
-    participant Board as Board
+    participant Board as backend board
     participant Index as SpatialIndex
     participant Net as net thread
     participant Peer as remote peer
     participant Cache as StrokeCache
     participant Rend as StrokeRenderer
 
-    User->>App: pointer down / move, screen px
-    App->>Cam: screen_to_world
-    Cam-->>App: WorldPos, i64
-    User->>App: pointer up
-    App->>Codec: simplify + encode, once, author only
-    Codec-->>App: one or more encoded pieces
+    User->>Front: pointer down / move, screen px
+    Front->>Cam: screen_to_world
+    Cam-->>Front: WorldPos, i64
+    User->>Front: pointer up
+    Front->>Backend: add finished stroke
+    Backend->>Codec: simplify + encode, once, author only
+    Codec-->>Backend: one or more encoded pieces
     loop each piece
-        App->>Board: stamp(me)
-        Board-->>App: fresh OpId + Lamport
-        App->>Board: apply(Op::add(stamp, color, width, piece, bbox))
-        App->>Index: insert(id, bbox)
-        App->>Net: op via channel
+        Backend->>Board: stamp(me)
+        Board-->>Backend: fresh OpId + Lamport
+        Backend->>Board: apply(Op::add(stamp, color, width, piece, bbox))
+        Backend->>Index: insert(id, bbox)
     end
-    Net-)Peer: Broadcast, best-effort UDP
-    Note over Net,Peer: lost? AntiEntropy heals it later
-    Peer->>Peer: Board::apply(op), index insert, invalidate area
-    App->>Rend: paint(frame)
+    Backend-->>Front: edit accepted
+    Backend-->>Front: borrowed BoardView
+    Front->>Rend: paint(frame)
     Rend->>Cache: get(id)
     Cache->>Codec: decode, only on first get
     Rend-->>User: frame
+    Front->>Backend: publish at end of frame
+    Backend->>Net: op via channel
+    Net-)Peer: Broadcast over best-effort `Link` messages
+    Note over Net,Peer: lost? Full log is sent again on reconnect (ADR 0035)
+    Peer-)Net: remote op
+    Net->>Backend: remote op on next poll
+    Backend->>Board: apply(op), index insert, changed area
 ```
 
 ## Reading guide

@@ -1,4 +1,5 @@
-//! Everything the tests share that is not a test: builders, generators and named parameters.
+//! Helpers used by launcher tests.
+
+pub mod layering;
 
 pub mod config;
-pub mod stroke_cache;

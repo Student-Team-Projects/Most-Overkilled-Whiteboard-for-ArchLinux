@@ -1,17 +1,29 @@
 # Design: dev network on one laptop
 
-Topology and lifecycle of the namespace dev network (ADR 0017). Script: `scripts/devnet.sh`, self-check `scripts/devnet-test.sh`.
+Topology and lifecycle of the namespace dev network (ADR 0017). Script: `scripts/devnet.sh`; bridge self-check `scripts/devnet-test.sh`.
 Overview → `docs/architecture.md` · discovery contract → `docs/contracts/discovery.md`.
 
-Namespaces are `wb0` through `wb<N-1>`, attached to bridge `wbbr0`. Namespace `wb<i>` uses
-`10.77.0.<i+10>/24` and has a default route via `eth0`. Netem is applied on both sides of each
-veth, so chaos and partition affect both directions. Values apply in each direction: `chaos i delay
-50ms` adds about 100 ms to a round trip with i, and `loss 20%` fails about 36% of
-request-and-reply exchanges. `heal` also flushes stale ARP entries so the peer is reachable at once.
-Self-check: `scripts/devnet-test.sh`.
+In bridge mode, namespaces are `wb0` through `wb<N-1>`, attached to bridge `wbbr0`. Namespace `wb<i>` uses
+`10.77.0.<i+10>/24` and a default route via `eth0`. Netem affects both ends of each veth:
+`chaos i delay 50ms` adds about 100 ms per round trip; `loss 20%` fails about 36% of exchanges.
+`heal` flushes stale ARP entries. Self-check: `scripts/devnet-test.sh`.
+
+NAT traversal is outside the current milestone (ADR 0037). Optional NAT scenarios use
+`devnet.sh up N --nat port-restricted` or `--nat symmetric`. Each `wb<i>` then has a private `10.78.<i>.0/30` home link to router namespace
+`wbr<i>`; the router's WAN link joins `wbbr0`. A separate `wbrext` namespace at
+`10.77.0.250` is the external egress target.
+
+Port-restricted mode uses a fixed external address and port range; symmetric mode uses fully
+randomized masquerade ports.
+
+nftables and `sudo` are required. Forwarding rules stay in `wbr*`; the root namespace holds only
+the bridge and veth endpoints. Chaos affects home `eth0` and router `lan0`; status shows the home
+address. `devnet.sh down` removes both topologies. Optional NAT self-check:
+`sudo bash scripts/devnet-nat-test.sh`.
 
 ```mermaid
 flowchart TB
+    subgraph bridge_mode["bridge mode only"]
     subgraph host["laptop · root namespace"]
         br["bridge wbbr0"]
     end
@@ -27,6 +39,7 @@ flowchart TB
     q0 ---|veth| br
     q1 ---|veth| br
     qN ---|veth| br
+    end
 ```
 
 ```mermaid
@@ -45,8 +58,8 @@ flowchart LR
 
 | Rule | Source |
 |---|---|
-| each instance has its own IP; broadcast works on the bridge | ADR 0017 |
-| only `iproute2` (Arch base) + `sudo`; nothing persists | ADR 0017 |
+| each bridge-mode instance has its own IP; broadcast works on the bridge | ADR 0017 |
+| bridge mode needs `iproute2` (Arch base) + `sudo`; NAT mode also needs `nftables`; nothing persists | ADR 0017 |
 | plain `127.0.0.1` ports stay for quick runs and CI | ADR 0017 |
 | port range for the plain mode | open (G14) |
 | real virtual network of the other team | open (G11) |

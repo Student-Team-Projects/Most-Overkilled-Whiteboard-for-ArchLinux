@@ -1,35 +1,50 @@
 # Contract: `Discovery`
 
-Status: agreed 2026-10-20 · Who is out there and which board sessions exist (ADR 0006). Sans-IO.
-Format → `README.md` here.
+Status: accepted · 2026-11-16 · finds peers and board sessions through libp2p (ADR 0032). Sans-IO
+protocol state; adapter lifecycle is surfaced through `Link`.
 
 ## Operations
 
-- `add_candidates` — accepts candidate addresses from a driver source (manual `ip:port`, DHT) and injected time; returns punch effects. Does not report errors.
-- `tick` — accepts injected current time and returns outgoing announcements, probes, or expiry effects. Does not report errors.
-- `on_receive` — accepts sender, discovery message, and injected time; returns outgoing replies. Does not report errors.
-- `peers` — accepts no inputs and returns peers currently believed alive with their open board. Does not report errors.
-- `sessions` — accepts no inputs and returns board sessions seen on the network. Does not report errors.
+- `tick` — accepts injected current time and returns protocol effects for rendezvous and expiry.
+- `on_link_event` — accepts `PeerUp` or `PeerDown` and injected time; returns protocol effects.
+- `peers` — returns peers currently believed alive and their open board.
+- `sessions` — returns board sessions available for the current session code.
 
 ## Guarantees
 
-1. Without loss, a reachable peer given as a candidate appears in `peers()` within `T_FIND`.
-2. A peer silent for `T_DEAD` is removed from `peers()`.
-3. `peers()` never contains self.
+1. `peers()` never contains self.
+2. The adapter owns connection establishment and does not replay messages; lifecycle comes
+   from `Link`, and `BoardSync` starts full-log catch-up after `PeerUp` (ADR 0035).
+3. The Kademlia provider key is `SHA-256("wb-rendezvous-v1" || session_code)`. The code is never
+   published or logged. DHT observers see the hash and peer addresses.
+4. Public-DHT lookup by code and manual `ip:port` or multiaddr join both remain supported.
+   Only providers returned for the current code, or manually supplied peers, qualify for a
+   `Link` board-protocol session (ADR 0036); bootstrap/routing peers alone do not.
+
+## Conformance tests
+
+| Guarantee | Coverage |
+|---|---|
+| 1 | Candidate and live-peer views exclude self |
+| 2 | Lifecycle comes from Link; BoardSync starts catch-up after peer up |
+| 3 | Same code derives the same provider key; the raw code is absent from publications and logs |
+| 4 | Same-code lookup and manual join succeed; different codes sharing a bootstrap exchange no board traffic (Link guarantee 5) |
 
 ## Not guaranteed
 
-- That all peers have the same view at the same time · detection faster than the timeouts.
-- How long a source (the DHT) takes to produce candidates · in the MVP `sessions()` lists only joined or looked-up boards.
+- A synchronized peer view or a bound on discovery time.
+- Session-code authorization: anyone with the code can join.
+- Reachability through NATs or relay fallback (deferred, ADR 0037).
 
 ## Impls
 
 | Layer | Impl |
 |---|---|
-| 0 | candidates from manual `ip:port` (+ `Localhost` for tests) |
-| M1 | + STUN and punching; the DHT stays a driver-side candidate source (ADR 0025) |
+| M1 | public Kademlia rendezvous and direct/manual join |
 | M4 | LAN / virtual network discovery |
 
-## Conformance tests
+## Connection
 
-`finds_within_t_find` (1) · `expires_after_t_dead` (2) · `never_self` (3) — all in sim, N = 2…100.
+Dial discovered or manual endpoints directly. Public Amino bootstrap remains available with no
+custom config; custom bootstrap addresses come only from the user's TOML or devnet config.
+Relay, AutoNAT, and DCUtR are deferred (ADR 0037).

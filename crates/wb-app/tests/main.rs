@@ -1,5 +1,4 @@
-//! Every `wb-app` test, in one binary; this file only lists the modules.
+//! Launcher tests, in one binary; this file only lists the modules.
 
-mod conformance;
-mod stroke_cache;
+mod layering;
 mod support;
