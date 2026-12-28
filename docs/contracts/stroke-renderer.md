@@ -5,8 +5,8 @@ extract a trait when a second impl exists. Format → `README.md` here.
 
 ## Operations
 
-- `invalidate` — accepts an area changed by an add or erase and marks cached output there stale. Does not report errors.
-- `paint` — accepts the painter, camera, board, spatial index, and stroke cache, then draws the visible strokes for the frame; points are obtained only through the cache (ADR 0018). Does not report errors.
+- `invalidate` — accepts the backend's accumulated area changed by an add or erase and marks cached output there stale. Does not report errors.
+- `paint` — accepts the painter, camera, board, spatial index, and stroke cache, borrowed through the backend's view, then draws the visible strokes for the frame; points are obtained only through the cache (ADR 0018). Does not report errors.
 
 ## Guarantees
 

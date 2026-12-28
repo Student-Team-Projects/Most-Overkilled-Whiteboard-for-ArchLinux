@@ -55,7 +55,7 @@ protocol drivers and `Sim`; protocol logic never touches the libp2p swarm.
 
 ## Thread boundary
 
-The GUI and net thread use bounded `tokio::sync::mpsc` channels in both directions. The UI never
-blocks: it uses `try_send`; board operations that cannot enter a full UI→net channel wait in a bounded outbox and are retried until accepted (ADR 0033).
-The UI uses `try_recv` each frame; net events request an egui repaint. The net thread owns the
-Tokio runtime and swarm (ADR 0032).
+The backend owns the net thread, bounded channels and operation outbox. The frontend polls its
+facade and publishes after input and paint; network events call the supplied wake callback.
+The guarantees and frame boundary are in [Backend](backend.md). The net thread owns the Tokio
+runtime and swarm (ADR 0032); the channel and outbox limits remain those of ADR 0033.

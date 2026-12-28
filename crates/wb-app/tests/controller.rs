@@ -6,9 +6,10 @@ use wb_app::config::SPACE_AROUND_PAGE_PX;
 use wb_app::controller::{CanvasInput, Command, PageStackController};
 use wb_app::model::Model;
 use wb_app::tool::Tool;
+use wb_backend::{Backend, session::SessionCode};
 use wb_core::{Aabb, Board, Page, Raw, StrokeCodec, WorldPos};
 
-use crate::support::config::{AUTHOR, VIEWPORT};
+use crate::support::config::{AUTHOR, FACADE_CODE, VIEWPORT};
 
 fn page() -> Aabb {
     Page(0).bounds()
@@ -32,12 +33,15 @@ fn on_screen(point: WorldPos) -> Pos2 {
 }
 
 fn strokes(model: &Model) -> usize {
-    model.board.board().visible().count()
+    model.backend.board().visible().count()
 }
 
 #[test]
 fn pen_held_across_two_points_then_released_draws_one_stroke() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     let centre = canvas().center();
     controller.handle_canvas_input(&mut model, &input(Some(centre), true));
@@ -54,7 +58,10 @@ fn pen_held_across_two_points_then_released_draws_one_stroke() {
 
 #[test]
 fn a_held_pointer_that_does_not_move_adds_one_point() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     controller.handle_canvas_input(&mut model, &input(Some(canvas().center()), true));
     controller.handle_canvas_input(&mut model, &input(Some(canvas().center()), true));
@@ -63,7 +70,10 @@ fn a_held_pointer_that_does_not_move_adds_one_point() {
 
 #[test]
 fn a_click_without_moving_draws_a_dot() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     controller.handle_canvas_input(&mut model, &input(Some(canvas().center()), false));
     assert_eq!(strokes(&model), 1);
@@ -71,7 +81,10 @@ fn a_click_without_moving_draws_a_dot() {
 
 #[test]
 fn the_pen_draws_nothing_in_the_margin() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     let in_margin = on_screen(WorldPos::new(
         page().min.x + 1,
@@ -83,7 +96,10 @@ fn the_pen_draws_nothing_in_the_margin() {
 
 #[test]
 fn leaving_the_printable_part_ends_the_stroke_and_reentering_starts_a_new_one() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     let inside = on_screen(Page(0).printable_area().min) + Vec2::new(5.0, 5.0);
     let outside = on_screen(page().min) + Vec2::new(1.0, 1.0);
@@ -96,7 +112,10 @@ fn leaving_the_printable_part_ends_the_stroke_and_reentering_starts_a_new_one() 
 
 #[test]
 fn the_eraser_erases_the_stroke_under_the_pointer() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     controller.handle_canvas_input(&mut model, &input(Some(canvas().center()), false));
     controller.apply(&mut model, Command::SelectTool(Tool::Eraser));
@@ -106,7 +125,10 @@ fn the_eraser_erases_the_stroke_under_the_pointer() {
 
 #[test]
 fn leaving_the_printable_part_ends_the_stroke_on_its_edge() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     let row = Page(0)
         .printable_area()
@@ -125,7 +147,7 @@ fn leaving_the_printable_part_ends_the_stroke_on_its_edge() {
     for pos in [inside, outside] {
         controller.handle_canvas_input(&mut model, &input(Some(pos), true));
     }
-    let stroke = model.board.board().visible().next().unwrap();
+    let stroke = model.backend.board().visible().next().unwrap();
     let last = *Vec::from(&Raw.decode(&stroke.points).unwrap())
         .last()
         .unwrap();
@@ -134,7 +156,10 @@ fn leaving_the_printable_part_ends_the_stroke_on_its_edge() {
 
 #[test]
 fn coming_back_onto_the_printable_part_starts_the_stroke_on_its_edge() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     let row = Page(0)
         .printable_area()
@@ -154,14 +179,14 @@ fn coming_back_onto_the_printable_part_starts_the_stroke_on_its_edge() {
         controller.handle_canvas_input(&mut model, &input(Some(pos), true));
     }
     controller.handle_canvas_input(&mut model, &input(None, false));
-    let stroke = model.board.board().visible().next().unwrap();
+    let stroke = model.backend.board().visible().next().unwrap();
     let first = Vec::from(&Raw.decode(&stroke.points).unwrap())[0];
     assert_eq!(first.x, Page(0).printable_area().max.x);
 }
 
 fn first_and_last_points(model: &Model) -> Vec<(WorldPos, WorldPos)> {
     model
-        .board
+        .backend
         .board()
         .visible()
         .filter_map(|stroke| {
@@ -180,11 +205,14 @@ fn scroll(delta_y: f32) -> CanvasInput {
 
 #[test]
 fn adding_a_page_appends_it_and_keeps_the_view() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     controller.apply(&mut model, Command::AddPage);
     controller.handle_canvas_input(&mut model, &input(None, false));
-    assert_eq!(model.board.board().page_count(), 2);
+    assert_eq!(model.backend.board().page_count(), 2);
     assert_eq!(
         model.camera.world_centre,
         PageStackController::page_centre(Page(0))
@@ -193,7 +221,10 @@ fn adding_a_page_appends_it_and_keeps_the_view() {
 
 #[test]
 fn scrolling_stays_between_the_first_and_the_last_page() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     controller.handle_canvas_input(&mut model, &scroll(-VIEWPORT.y));
     assert_eq!(
@@ -203,14 +234,14 @@ fn scrolling_stays_between_the_first_and_the_last_page() {
     controller.apply(&mut model, Command::AddPage);
     controller.handle_canvas_input(&mut model, &scroll(-VIEWPORT.y));
     assert!(model.camera.world_centre.y > PageStackController::page_centre(Page(0)).y);
-    for _ in 0..model.board.board().page_count() * 4 {
+    for _ in 0..model.backend.board().page_count() * 4 {
         controller.handle_canvas_input(&mut model, &scroll(-VIEWPORT.y));
     }
     assert_eq!(
         model.camera.world_centre,
         PageStackController::page_centre(Page(1))
     );
-    for _ in 0..model.board.board().page_count() * 4 {
+    for _ in 0..model.backend.board().page_count() * 4 {
         controller.handle_canvas_input(&mut model, &scroll(VIEWPORT.y));
     }
     assert_eq!(
@@ -221,7 +252,10 @@ fn scrolling_stays_between_the_first_and_the_last_page() {
 
 #[test]
 fn the_pen_draws_on_an_added_page() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     controller.apply(&mut model, Command::AddPage);
     for _ in 0..4 {
@@ -236,7 +270,10 @@ fn the_pen_draws_on_an_added_page() {
 
 #[test]
 fn a_stroke_dragged_across_the_gap_becomes_one_stroke_per_page() {
-    let mut model = Model::new(AUTHOR);
+    let mut model = Model::new(Backend::offline(
+        SessionCode::new(FACADE_CODE).unwrap(),
+        AUTHOR,
+    ));
     let mut controller = PageStackController::default();
     controller.apply(&mut model, Command::AddPage);
     controller.handle_canvas_input(&mut model, &input(None, false));

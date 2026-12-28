@@ -2,3 +2,5 @@
 
 pub mod config;
 pub mod stroke_renderer;
+
+pub mod edit_room;

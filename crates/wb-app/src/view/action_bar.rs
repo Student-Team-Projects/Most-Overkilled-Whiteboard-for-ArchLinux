@@ -1,25 +1,9 @@
 //! The top bar: back to the start menu, file actions and how others join this board.
 
-use std::net::SocketAddr;
-
 use egui::RichText;
-use wb_backend::session::SessionCode;
+use wb_backend::SessionStatus;
 
 use crate::config::ACTION_ICON_SIZE;
-
-/// What the top bar shows about the network session.
-pub struct SessionStatus<'a> {
-    /// The board's session code.
-    pub code: &'a SessionCode,
-    /// The address others type next to the code to join; `None` until the network thread listens.
-    pub address: Option<SocketAddr>,
-    /// How many peers are connected.
-    pub peers: usize,
-    /// The last network problem, if any.
-    pub problem: Option<&'a str>,
-    /// Whether new edits wait for the network to take what is queued (ADR 0033).
-    pub edits_paused: bool,
-}
 
 /// Shows the back-to-menu button; the save, open and PDF buttons, which do nothing yet (each
 /// tooltip names the task that wires it up); and on the right the session code and address, each

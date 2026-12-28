@@ -1,7 +1,8 @@
 # Contract: `StrokeCache`
 
 Status: agreed 2026-10-20 · Unpacked points for the strokes the screen needs (ADR 0014, 0018). Lives in
-`wb-app`. Concrete `DecodeAll` until a second impl exists (ADR 0038). Format → `README.md` here.
+`wb-backend`. The backend owns one cache for erasing and painting; the frontend borrows it through
+`BoardView`. Concrete `DecodeAll` until a second impl exists (ADR 0038). Format → `README.md` here.
 
 ## Operations
 

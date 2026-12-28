@@ -87,7 +87,7 @@ impl PageStackController {
     /// printable area with no stroke in progress starts one, on the edge where it crossed in if
     /// it was held outside the area a frame before. Releasing the button finishes the stroke.
     fn pen(&self, model: &mut Model, pointer: Option<WorldPos>, is_pointer_held: bool) {
-        let page_count = model.board.board().page_count();
+        let page_count = model.backend.board().page_count();
         if let Some(point) = pointer {
             let stroke_area = model
                 .stroke_in_progress()
@@ -130,7 +130,7 @@ impl PageStackController {
     /// starting on a printable edge where the pointer crossed it; the eraser erases every stroke
     /// within its radius of the pointer.
     pub fn handle_canvas_input(&mut self, model: &mut Model, input: &CanvasInput) {
-        let page_count = model.board.board().page_count();
+        let page_count = model.backend.board().page_count();
         model.camera = Self::scrolled_camera(page_count, model.camera, input);
         let pointer = input
             .pointer_pressed_at

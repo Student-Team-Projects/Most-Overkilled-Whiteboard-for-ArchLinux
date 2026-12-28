@@ -1,6 +1,6 @@
 # Contract: `Backend`
 
-Status: draft · 2026-12-28 · ownership and frame boundary (ADR 0039).
+Status: accepted · 2026-12-28 · ownership and frame boundary (ADR 0039).
 
 ## Operations
 

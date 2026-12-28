@@ -3,9 +3,6 @@
 //!
 //! `--logs` prints logs to stderr, filtered by `RUST_LOG` (default: `DEFAULT_LOG_FILTER`).
 
-use std::hash::{BuildHasher, RandomState};
-use std::net::SocketAddr;
-
 use tracing_subscriber::EnvFilter;
 use wb_app::config::{
     DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
@@ -14,13 +11,8 @@ use wb_app::controller::PageStackController;
 use wb_app::model::Model;
 use wb_app::start_menu::StartMenu;
 use wb_app::view;
-use wb_app::view::action_bar::SessionStatus;
 use wb_app::view::start_menu::MenuAction;
-use wb_backend::config::{NET_LISTEN_ADDRESS, NET_TICK_INTERVAL};
-use wb_backend::session::net_thread::{Dht, NetCommand, NetEvent, NetThread};
-use wb_backend::session::{NetConfig, StartChoice};
-use wb_core::PeerId;
-use wb_net::join::JoinCommand;
+use wb_backend::{Backend, session::StartChoice};
 
 enum App {
     Menu(StartMenu),
@@ -56,106 +48,23 @@ impl eframe::App for App {
 struct BoardScreen {
     model: Model,
     controller: PageStackController,
-    session: StartChoice,
-    net: Option<NetThread>,
-    address: Option<SocketAddr>,
-    peers: usize,
-    problem: Option<String>,
 }
 
 impl BoardScreen {
-    /// Opens the board and starts its network thread, which repaints `ui` on every event. A
-    /// join starts right away.
+    /// Opens the backend and repaints the window whenever its network thread has an event.
     fn new(session: StartChoice, ui: egui::Context) -> Self {
-        let board = session.session_code().board_id();
-        let dht = Dht {
-            bootstrap: NetConfig::load().bootstrap,
-            advertise: wb_net::lan::local_ip(),
-        };
-        let started = NetThread::start_for_board(board, NET_LISTEN_ADDRESS, dht, move || {
-            ui.request_repaint();
-        });
-        let me = started
-            .as_ref()
-            .map_or_else(|_| random_peer_id(), NetThread::local_peer_id);
-        let join = match &session {
-            StartChoice::Join(join) => Ok(join.clone()),
-            StartChoice::NewBoard(code) => JoinCommand::parse(&format!("join {}", code.as_str())),
-        };
-        let (net, problem) = match (started, join) {
-            (Ok(mut net), Ok(join)) => {
-                net.send(NetCommand::Join(join));
-                (Some(net), None)
-            }
-            (Ok(net), Err(error)) => (Some(net), Some(error.to_string())),
-            (Err(error), _) => (None, Some(error.to_string())),
-        };
         Self {
-            model: Model::new(me),
+            model: Model::new(Backend::open(session, move || ui.request_repaint())),
             controller: PageStackController::default(),
-            session,
-            net,
-            address: None,
-            peers: 0,
-            problem,
-        }
-    }
-
-    fn take_network_events(&mut self) {
-        let Some(net) = &mut self.net else { return };
-        while let Some(event) = net.try_recv() {
-            match event {
-                NetEvent::Listening {
-                    address: listening, ..
-                } => {
-                    self.address =
-                        wb_net::lan::local_ip().map(|ip| SocketAddr::new(ip, listening.port()));
-                    if self.address.is_none() {
-                        self.problem = Some("no local network address found".to_owned());
-                    }
-                }
-                NetEvent::Peers(count) => self.peers = count,
-                NetEvent::RemoteOp(op) => self.model.board.apply_remote(op),
-                NetEvent::Failed(reason) => self.problem = Some(reason),
-            }
-        }
-    }
-
-    /// Lets edits use the room the outbox has now, and finishes a stroke that waited for it.
-    fn admit_edits(&mut self) {
-        if let Some(net) = &mut self.net {
-            net.flush();
-            self.model.edit_room = net.room();
-        }
-        self.model.finish_waiting_stroke();
-    }
-
-    /// Hands this frame's ops to the network thread; while anything waits, asks for another
-    /// frame, so the rest goes out with no further input.
-    fn publish_local_ops(&mut self, ui: &egui::Context) {
-        let Some(net) = &mut self.net else { return };
-        for op in self.model.board.take_local_ops() {
-            net.send(NetCommand::Publish(op));
-        }
-        let waiting = net
-            .retry_after()
-            .or_else(|| self.model.is_stroke_waiting().then_some(NET_TICK_INTERVAL));
-        if let Some(after) = waiting {
-            ui.request_repaint_after(after);
         }
     }
 
     /// Shows the board for one frame; returns whether the user asked to go back to the start menu.
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) -> bool {
-        self.take_network_events();
-        self.admit_edits();
-        let status = SessionStatus {
-            code: self.session.session_code(),
-            address: self.address,
-            peers: self.peers,
-            problem: self.problem.as_deref(),
-            edits_paused: self.model.edit_room == 0 || self.model.is_stroke_waiting(),
-        };
+        self.model.backend.poll();
+        self.model.finish_waiting_stroke();
+        let mut status = self.model.backend.status();
+        status.edits_paused |= self.model.is_stroke_waiting();
         let back_to_menu = egui::Panel::top("actions")
             .show(ui, |ui| view::action_bar::show(ui, &status))
             .inner;
@@ -178,14 +87,16 @@ impl BoardScreen {
             self.controller.handle_canvas_input(&mut self.model, &input);
             canvas.paint(&mut self.model);
         });
-        self.publish_local_ops(ui.ctx());
+        self.model.backend.publish();
+        if let Some(after) = self
+            .model
+            .backend
+            .retry_after(self.model.is_stroke_waiting())
+        {
+            ui.ctx().request_repaint_after(after);
+        }
         back_to_menu
     }
-}
-
-/// An id for ops made while the network thread could not start, so there is no link key.
-fn random_peer_id() -> PeerId {
-    PeerId(RandomState::new().hash_one(std::process::id()))
 }
 
 fn show_tooltips_while_pointer_moves(context: &egui::Context) {

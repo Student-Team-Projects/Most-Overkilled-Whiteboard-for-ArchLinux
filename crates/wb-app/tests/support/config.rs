@@ -52,3 +52,13 @@ pub const JOIN_IPV4: &str = "10.0.0.7:4000";
 pub const JOIN_IPV4_AS_MULTIADDR: &str = "/ip4/10.0.0.7/udp/4000/quic-v1";
 /// A manual join address given as a QUIC multiaddr.
 pub const JOIN_MULTIADDR: &str = "/ip6/::1/udp/4001/quic-v1";
+
+/// Session code of facade-based UI tests.
+pub const FACADE_CODE: &str = "test-edit-room";
+/// Loopback listener with a port chosen by the OS.
+pub const FACADE_LISTEN: std::net::SocketAddr =
+    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
+/// Maximum time for the local network thread to release frame room.
+pub const FACADE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+/// Pause between UI test polls.
+pub const FACADE_POLL: std::time::Duration = std::time::Duration::from_millis(10);

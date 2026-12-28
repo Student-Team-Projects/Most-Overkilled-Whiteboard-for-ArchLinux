@@ -47,7 +47,7 @@ impl AllocatedCanvas {
     /// progress, clipped to the page it is on; and the eraser's reach while the pointer is over a
     /// printable area.
     pub fn paint(&self, model: &mut Model) {
-        if let Some(area) = model.board.take_changed_area() {
+        if let Some(area) = model.backend.take_changed_area() {
             model.renderer.invalidate(area);
         }
         self.painter
@@ -56,7 +56,7 @@ impl AllocatedCanvas {
             model.camera.screen_to_world(self.response.rect.min),
             model.camera.screen_to_world(self.response.rect.max),
         );
-        let page_count = model.board.board().page_count();
+        let page_count = model.backend.board().page_count();
         for page in (0..page_count).map(Page) {
             if !page.bounds().intersects(&in_view) {
                 continue;
@@ -67,7 +67,7 @@ impl AllocatedCanvas {
             self.painter
                 .rect_stroke(printable, 0.0, PRINTABLE_AREA_OUTLINE, StrokeKind::Outside);
             {
-                let board = model.board.view();
+                let board = model.backend.view();
                 model.renderer.paint(
                     &self.painter.with_clip_rect(page),
                     &model.camera,

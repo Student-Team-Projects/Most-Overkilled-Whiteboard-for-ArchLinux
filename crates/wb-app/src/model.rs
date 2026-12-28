@@ -1,46 +1,38 @@
 //! Everything the window shows.
 
 use egui::Rect;
-use wb_core::{Page, PeerId, WorldPos};
+use wb_backend::{Backend, EditOutcome};
+use wb_core::{Page, WorldPos};
 
 use crate::camera::AffineCamera;
 use crate::config::SPACE_AROUND_PAGE_PX;
 use crate::stroke_renderer::Naive;
 use crate::tool::ToolState;
-use wb_backend::board::local_board::{SimpleLocalBoard, StrokeAdmission};
-use wb_backend::config::NET_OUTBOX_LIMIT;
 
-/// Everything the window shows: the pen settings, the camera, the board with its pages and the
-/// stroke being drawn. Views only read it; a controller is its only writer.
+/// The window's tools, camera, renderer and unfinished stroke, with its board owned by the backend.
 #[derive(Debug)]
 pub struct Model {
     /// The pen settings; any combination is valid.
     pub tools: ToolState,
     /// The view onto the board; any camera is valid.
     pub camera: AffineCamera,
-    /// The strokes and everything kept in step with them.
-    pub board: SimpleLocalBoard,
+    /// The editable board and its replication session.
+    pub backend: Backend,
     /// The renderer that paints the board's borrowed view.
     pub renderer: Naive,
-    /// How many more board ops edits may make before the network outbox has room again
-    /// (ADR 0033); every edit uses up room for its ops, and one that does not fit waits.
-    /// `usize::MAX` when nothing limits it.
-    pub edit_room: usize,
     stroke_in_progress: Vec<WorldPos>,
     stroke_waiting: bool,
 }
 
 impl Model {
-    /// An empty board of one page authored by `me`, with the default pen. The camera is fitted to the canvas
-    /// on the first frame.
+    /// Shows `backend` with the default pen. The camera fits the canvas on the first frame.
     #[must_use]
-    pub fn new(me: PeerId) -> Self {
+    pub fn new(backend: Backend) -> Self {
         Self {
             tools: ToolState::default(),
             camera: AffineCamera::fitting(Page(0).bounds(), Rect::ZERO, SPACE_AROUND_PAGE_PX),
-            board: SimpleLocalBoard::new(me),
+            backend,
             renderer: Naive,
-            edit_room: usize::MAX,
             stroke_in_progress: Vec::new(),
             stroke_waiting: false,
         }
@@ -52,70 +44,55 @@ impl Model {
         &self.stroke_in_progress
     }
 
-    /// Whether a finished stroke waits for `edit_room`; it stays in `stroke_in_progress`.
+    /// Whether a finished stroke waits for backend room; its points remain in this model.
     #[must_use]
     pub const fn is_stroke_waiting(&self) -> bool {
         self.stroke_waiting
     }
 
-    /// Adds `point` to the stroke being drawn, unless it repeats the last point or the stroke
-    /// is finished and waiting.
+    /// Adds `point` unless it repeats the last point or the stroke is finished and waiting.
     pub fn extend_stroke_in_progress(&mut self, point: WorldPos) {
         if !self.stroke_waiting && self.stroke_in_progress.last() != Some(&point) {
             self.stroke_in_progress.push(point);
         }
     }
 
-    /// Moves the stroke being drawn onto the board with the current colour and width, if
-    /// `edit_room` has room for all its ops; otherwise it waits (`finish_waiting_stroke`). Does
-    /// nothing when no stroke is in progress. A stroke the codec cannot encode, or that needs
-    /// more ops than the whole outbox holds, is dropped and reported on stderr.
+    /// Offers the unfinished stroke as a whole. A waiting stroke keeps its points; a completed
+    /// or dropped stroke clears them. Dropped input is reported on stderr. Empty input does nothing.
     pub fn finish_stroke_in_progress(&mut self) {
         if self.stroke_in_progress.is_empty() {
             return;
         }
         let width = self.tools.stroke_width_in_world_units();
-        let added = self.board.add_stroke_within(
-            &self.stroke_in_progress,
-            self.tools.color,
-            width,
-            self.edit_room,
-        );
+        let added = self
+            .backend
+            .add_stroke(&self.stroke_in_progress, self.tools.color, width);
         self.stroke_waiting = false;
         match added {
-            Ok(StrokeAdmission::Added(ops)) => self.edit_room = self.edit_room.saturating_sub(ops),
-            Ok(StrokeAdmission::NoRoom { needed }) if needed <= NET_OUTBOX_LIMIT => {
+            EditOutcome::Done => {}
+            EditOutcome::Wait => {
                 self.stroke_waiting = true;
                 return;
             }
-            Ok(StrokeAdmission::NoRoom { needed }) => {
-                eprintln!("stroke dropped: {needed} pieces, more than the outbox holds");
-            }
-            Err(error) => eprintln!("stroke dropped: {error}"),
+            EditOutcome::Dropped(error) => eprintln!("stroke dropped: {error}"),
         }
         self.stroke_in_progress.clear();
     }
 
-    /// Tries again to finish a waiting stroke; call it once `edit_room` may have grown.
+    /// Tries again to finish a waiting stroke; call after the backend has polled for room.
     pub fn finish_waiting_stroke(&mut self) {
         if self.stroke_waiting {
             self.finish_stroke_in_progress();
         }
     }
 
-    /// Erases strokes within `reach` of `centre`, as many as `edit_room` allows.
+    /// Erases whole strokes within `reach` world units, as many as the backend has room for.
     pub fn erase_touched(&mut self, centre: WorldPos, reach: u32) {
-        let erased = self
-            .board
-            .erase_touched_within(centre, reach, self.edit_room);
-        self.edit_room = self.edit_room.saturating_sub(erased);
+        self.backend.erase_touched(centre, reach);
     }
 
-    /// Appends a page, if `edit_room` has room for its op.
+    /// Offers one page; if the backend has no room, nothing is queued for later.
     pub fn add_page(&mut self) {
-        if self.edit_room > 0 {
-            self.board.add_page();
-            self.edit_room -= 1;
-        }
+        let _ = self.backend.add_page();
     }
 }
