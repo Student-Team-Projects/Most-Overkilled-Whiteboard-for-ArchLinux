@@ -1,7 +1,7 @@
 //! Page geometry. Every peer must use the same values, so changing one is a protocol change.
 
 /// World units in one point, the page unit: 1/72 inch, one pixel at zoom 1.
-const UNITS_PER_POINT: i64 = 16;
+pub const UNITS_PER_POINT: i64 = 16;
 
 /// Width of an A4 page.
 pub const PAGE_WIDTH: i64 = 842 * UNITS_PER_POINT;

@@ -4,5 +4,6 @@ mod camera;
 mod conformance;
 mod controller;
 mod edit_room;
+mod export_dialog;
 mod start_menu;
 mod support;

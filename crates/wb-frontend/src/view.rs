@@ -2,5 +2,6 @@
 
 pub mod action_bar;
 pub mod canvas;
+pub mod export_dialog;
 pub mod start_menu;
 pub mod toolbar;

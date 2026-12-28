@@ -111,6 +111,16 @@ pub const DOT_POINTS_AT: usize = 12;
 /// Strokes in a board file far too big for the network thread's queue and outbox together.
 pub const LARGE_FILE_STROKES: i64 = 1_000;
 
+/// Colour of the first stroke in PDF export tests.
+pub const PDF_RED: Rgba = Rgba([255, 0, 51, 255]);
+/// Colour of the second stroke in PDF export tests.
+pub const PDF_BLUE: Rgba = Rgba([0, 102, 255, 255]);
+/// Stroke width in PDF export tests: 2 pt, since one point is 16 world units.
+pub const PDF_STROKE_WIDTH: u32 = 32;
+/// Eraser reach in PDF export tests: touches a dot drawn exactly under it, in world units.
+pub const PDF_ERASER_REACH: u32 = 16;
+/// Largest difference between a written and an expected PDF number.
+pub const PDF_TOLERANCE: f32 = 0.001;
 /// Seed of the simulation tests.
 pub const SIM_SEED: u64 = 7;
 /// A different seed, for a different run.

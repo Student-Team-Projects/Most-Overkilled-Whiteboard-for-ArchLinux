@@ -21,6 +21,9 @@ Status: accepted · 2026-12-28 · ownership and frame boundary (ADR 0039).
 - **Read board and status**, tell whether the board changed since it was started, opened or last saved
   (by this peer or another), lend a borrowed view for paint, take the accumulated changed area, and
   ask when another frame is needed to flush or retry.
+- **Export PDF** of chosen pages from a borrowed view to a path (`files::write_pdf`). It blocks
+  until the file is written. A new file takes the place of an existing one only once it is
+  complete, so a failed export leaves the existing file unchanged (ADR 0043).
 
 ## Data
 
@@ -41,7 +44,8 @@ Status: accepted · 2026-12-28 · ownership and frame boundary (ADR 0039).
 4. At most `NET_OUTBOX_LIMIT` (256) operations are admitted per frame beyond the operations already
    held in the network outbox. This bounds the backend's own outbox, not the 64-command channel
    behind it or the sync log.
-5. Calls do not block except opening, opening with explicit settings, saving, and dropping the backend.
+5. Calls do not block except opening, opening with explicit settings, saving, dropping the backend,
+   and exporting a PDF.
 6. After `poll`, the board contains every remote operation handed over by the network thread.
    Duplicates and operation order do not change the resulting board.
 7. Without a network thread, every valid edit is accepted and nothing is sent.
@@ -66,4 +70,4 @@ link peer identity.
 
 ## Frontend boundary
 
-The frontend uses `Backend`, `EditOutcome`, `EditError`, `SessionStatus`, `board::{BoardView, DecodeAll}`, and `session::{StartChoice, StartError, SessionCode, SessionCodeError, JoinCommand, JoinAddress, JoinError}`. Other public backend components support backend tests and headless drivers. The frontend does not use them; review enforces this boundary.
+The frontend uses `Backend`, `EditOutcome`, `EditError`, `SessionStatus`, `board::{BoardView, DecodeAll}`, `files::write_pdf`, and `session::{StartChoice, StartError, SessionCode, SessionCodeError, JoinCommand, JoinAddress, JoinError}`. Other public backend components support backend tests and headless drivers. The frontend does not use them; review enforces this boundary.
