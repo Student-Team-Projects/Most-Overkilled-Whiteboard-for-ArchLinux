@@ -12,7 +12,7 @@ at the end, and export the pages you pick to a vector PDF. Decision → ADR 0027
   starts a new one, so no line crosses the gap between pages.
 - "Export PDF" opens a dialog with a field of pages to export, such as `1, 3-5` (ranges include
   both ends); blank means every page. The PDF holds those pages, top to bottom, as sharp vector
-  strokes.
+  strokes. Exporting over an existing file asks once before replacing it.
   A notice says how many pages went to which file; a failure stays in the dialog with its reason.
 
 ## Pages on the board
@@ -49,6 +49,6 @@ flowchart TD
 | page `n` geometry: landscape A4, 842 × 595 pt, 1 pt = 16 world units, 16 pt gap, 14 pt printable inset | ADR 0027 · ADR 0014 |
 | strokes end at the page edge; renderer and PDF clip to the page | ADR 0027 |
 | vector PDF via `pdf-writer` | ADR 0027 |
-| page list `1, 3-5`, blank = every page | ADR 0041 |
-| board mode `Stacked` / `Infinite` fixed at creation; MVP only `Stacked` | ADR 0027 · file header open (G07) |
+| page list `1, 3-5`, blank = every page | ADR 0043 |
+| board mode `Stacked` / `Infinite` fixed at creation; MVP only `Stacked` | ADR 0027 · not stored in the board file (ADR 0042) |
 | colours in the PDF | `Stroke` colour; opacity open (ADR 0028, proposed) |

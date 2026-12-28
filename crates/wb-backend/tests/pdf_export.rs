@@ -2,46 +2,16 @@
 
 use std::collections::BTreeSet;
 
-use wb_backend::{Backend, EditOutcome, board::BoardView, board::DecodeAll, files};
+use wb_backend::{board::BoardView, board::DecodeAll, files};
 use wb_core::{
-    Board, EncodedPoints, LinearIndex, Op, Page, PeerId, Raw, Rgba, StrokeCodec, TombstoneBoard,
-    WorldPos,
+    Board, EncodedPoints, LinearIndex, Op, Page, PeerId, Raw, StrokeCodec, TombstoneBoard,
 };
 
 use crate::support::backend::offline_with_pages;
-use crate::support::config::{PDF_BLUE, PDF_RED, PDF_STROKE_WIDTH, PDF_TOLERANCE};
-use crate::support::pdf::PdfPage;
-
-/// `offset`, in world units, from the top-left corner of `page`.
-fn on_page(page: Page, offset: (i64, i64)) -> WorldPos {
-    let corner = page.bounds().min;
-    WorldPos::new(corner.x + offset.0, corner.y + offset.1)
-}
-
-fn draw(backend: &mut Backend, points: &[WorldPos], color: Rgba) {
-    let outcome = backend.add_stroke(points, color, PDF_STROKE_WIDTH);
-    assert_eq!(outcome, EditOutcome::Done);
-}
-
-fn draw_on(backend: &mut Backend, page: Page, color: Rgba) {
-    let points = [on_page(page, (1600, 1600)), on_page(page, (3200, 3200))];
-    draw(backend, &points, color);
-}
-
-fn export<const N: usize>(backend: &mut Backend, pages: [Page; N]) -> Vec<PdfPage> {
-    PdfPage::all_in(&files::pdf(backend.view(), &BTreeSet::from(pages)))
-}
-
-fn assert_close(actual: &[f32], expected: &[f32]) {
-    assert_eq!(actual.len(), expected.len(), "{actual:?} vs {expected:?}");
-    for (a, e) in actual.iter().zip(expected) {
-        assert!((a - e).abs() < PDF_TOLERANCE, "{actual:?} vs {expected:?}");
-    }
-}
-
-fn rgb(Rgba([r, g, b, _]): Rgba) -> Vec<f32> {
-    [r, g, b].iter().map(|&c| f32::from(c) / 255.0).collect()
-}
+use crate::support::config::{PDF_BLUE, PDF_ERASER_REACH, PDF_RED, PDF_STROKE_WIDTH};
+use crate::support::pdf::{
+    PdfPage, ScratchDir, assert_close, draw, draw_on, export, file_mode, on_page, rgb,
+};
 
 #[test]
 fn export_writes_one_landscape_a4_page_per_chosen_page_top_to_bottom() {
@@ -168,27 +138,95 @@ fn an_empty_page_is_exported_blank() {
 }
 
 #[test]
+fn a_new_board_exports_one_blank_page() {
+    let mut backend = offline_with_pages(1);
+    let all = BTreeSet::from([Page(0)]);
+
+    let pages = PdfPage::all_in(&files::pdf(backend.view(), &all));
+
+    assert_eq!(pages.len(), 1);
+    assert!(pages[0].operands("S").is_empty());
+}
+
+#[test]
+fn an_erased_stroke_is_not_exported() {
+    let mut backend = offline_with_pages(1);
+    draw_on(&mut backend, Page(0), PDF_RED);
+    draw(&mut backend, &[on_page(Page(0), (8000, 8000))], PDF_BLUE);
+    assert_eq!(
+        backend.erase_touched(on_page(Page(0), (8000, 8000)), PDF_ERASER_REACH),
+        1
+    );
+
+    let page = &export(&mut backend, [Page(0)])[0];
+
+    assert_eq!(page.operands("RG"), vec![rgb(PDF_RED)]);
+}
+
+#[test]
 fn write_pdf_writes_the_same_bytes_to_the_file() {
     let mut backend = offline_with_pages(1);
     draw_on(&mut backend, Page(0), PDF_RED);
-    let path = std::env::temp_dir().join(format!("wb-export-{}.pdf", std::process::id()));
+    let dir = ScratchDir::new("write");
+    let path = dir.path("board.pdf");
 
     files::write_pdf(backend.view(), &BTreeSet::from([Page(0)]), &path).expect("written");
 
-    let written = std::fs::read(&path).expect("readable");
-    let _ = std::fs::remove_file(&path);
     assert_eq!(
-        written,
+        std::fs::read(&path).expect("readable"),
         files::pdf(backend.view(), &BTreeSet::from([Page(0)]))
     );
 }
 
 #[test]
+fn write_pdf_puts_a_new_file_in_place_and_never_writes_into_the_old_one() {
+    let mut backend = offline_with_pages(1);
+    let dir = ScratchDir::new("replace");
+    let path = dir.path("board.pdf");
+    std::fs::write(&path, b"old").expect("old file");
+    let other_name = dir.path("same-file.pdf");
+    std::fs::hard_link(&path, &other_name).expect("hard link");
+
+    files::write_pdf(backend.view(), &BTreeSet::from([Page(0)]), &path).expect("written");
+
+    assert_eq!(std::fs::read(&other_name).expect("readable"), b"old");
+    assert_eq!(
+        std::fs::read(&path).expect("readable"),
+        files::pdf(backend.view(), &BTreeSet::from([Page(0)]))
+    );
+}
+
+#[test]
+fn a_new_pdf_gets_the_permissions_of_any_new_file() {
+    let mut backend = offline_with_pages(1);
+    let dir = ScratchDir::new("mode");
+    let usual = dir.path("usual");
+    std::fs::write(&usual, b"").expect("usual file");
+    let path = dir.path("board.pdf");
+
+    files::write_pdf(backend.view(), &BTreeSet::from([Page(0)]), &path).expect("written");
+
+    assert_eq!(file_mode(&path), file_mode(&usual));
+}
+
+#[test]
+fn a_failed_write_pdf_reports_it_and_leaves_nothing_behind() {
+    let mut backend = offline_with_pages(1);
+    let dir = ScratchDir::new("failed");
+    let taken = dir.path("board.pdf");
+    std::fs::create_dir(&taken).expect("directory in the way");
+
+    assert!(files::write_pdf(backend.view(), &BTreeSet::from([Page(0)]), &taken).is_err());
+
+    assert!(taken.is_dir());
+    assert_eq!(dir.entries(), 1);
+}
+
+#[test]
 fn write_pdf_reports_a_path_it_cannot_write() {
     let mut backend = offline_with_pages(1);
-    let path = std::env::temp_dir()
-        .join(format!("wb-missing-dir-{}", std::process::id()))
-        .join("board.pdf");
+    let dir = ScratchDir::new("missing");
+    let path = dir.path("missing").join("board.pdf");
 
     assert!(files::write_pdf(backend.view(), &BTreeSet::from([Page(0)]), &path).is_err());
 }

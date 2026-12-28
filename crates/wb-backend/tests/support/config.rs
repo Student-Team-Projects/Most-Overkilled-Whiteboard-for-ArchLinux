@@ -97,5 +97,24 @@ pub const PDF_RED: Rgba = Rgba([255, 0, 51, 255]);
 pub const PDF_BLUE: Rgba = Rgba([0, 102, 255, 255]);
 /// Stroke width in PDF export tests: 2 pt, since one point is 16 world units.
 pub const PDF_STROKE_WIDTH: u32 = 32;
+/// Eraser reach in PDF export tests: touches a dot drawn exactly under it, in world units.
+pub const PDF_ERASER_REACH: u32 = 16;
 /// Largest difference between a written and an expected PDF number.
 pub const PDF_TOLERANCE: f32 = 0.001;
+/// Seed of the simulation tests.
+pub const SIM_SEED: u64 = 7;
+/// A different seed, for a different run.
+pub const SIM_OTHER_SEED: u64 = 8;
+/// Peers in a simulation test: enough for forwarding and a two-against-one partition.
+pub const SIM_PEERS: usize = 3;
+/// Random edits one simulation test makes: enough for draws, erases and page adds.
+pub const SIM_EDITS: usize = 300;
+/// Chance of loss high enough that some op misses a peer despite forwarding.
+pub const SIM_LOSS: f64 = 0.3;
+/// Duplicates and delays that reorder messages without losing any.
+pub const SIM_SHUFFLE: wb_net::Chaos = wb_net::Chaos {
+    loss: 0.0,
+    duplicate: 0.5,
+    latency: 5,
+    jitter: 100,
+};

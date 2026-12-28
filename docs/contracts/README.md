@@ -73,6 +73,7 @@ Coordinate rule: every coordinate computation is `i64`; `i32` exists only as dec
 | Broadcast (part of `BoardSync`) | `broadcast.md` | accepted · ADR 0035 |
 | `BoardSync` (protocol owner) | `board-sync.md` | accepted · ADR 0035 |
 | `Backend` (concrete component) | `backend.md` | accepted · ADR 0039 |
+| Board file (concrete component) | `file-format.md` | proposed · ADR 0042 |
 
 Statuses include the amendments above. Contract changes go through an ADR line and a PR;
 approving the PR is agreement to that change.

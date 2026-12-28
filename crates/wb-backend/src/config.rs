@@ -22,6 +22,9 @@ pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_mil
 /// with its metadata still fits; the exact budget comes with the packet format (T26 #50).
 pub const PIECE_BUDGET_BYTES: usize = 1000;
 
+/// Permissions of a new file before the user's umask, as for any program's files.
+pub const NEW_FILE_MODE: u32 = 0o666;
+
 /// Groups of characters in a random session code, joined by `-`.
 pub const SESSION_CODE_GROUPS: usize = 3;
 /// Characters in each group of a random session code.
@@ -30,3 +33,41 @@ pub const SESSION_CODE_GROUP_LEN: usize = 4;
 /// and `u`, which are easy to misread. A power of two, so each random byte maps to one character
 /// without bias.
 pub const SESSION_CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+
+/// Board every simulated peer has open.
+pub const SIM_BOARD: wb_core::BoardId = wb_core::BoardId([0; 8]);
+/// Simulated milliseconds between two random edits.
+pub const SIM_EDIT_INTERVAL_MS: u64 = 10;
+/// Simulated edits happen in the square from 0 to this many world units on both axes: inside
+/// the first page, and small enough that erases often touch a stroke.
+pub const SIM_AREA: i64 = 4_000;
+/// Random stream of the simulation's edits; the network's faults use stream 0 of the same seed.
+pub const SIM_EDIT_STREAM: u64 = 1;
+/// The whole that the simulated edit shares below are parts of.
+pub const SIM_PERCENT: u32 = 100;
+/// Out of 100 simulated edits, this many draw a stroke.
+pub const SIM_DRAW_PERCENT: u32 = 70;
+/// Out of 100 simulated edits, this many erase around a point; the rest add a page.
+pub const SIM_ERASE_PERCENT: u32 = 25;
+/// How far a simulated erase reaches from its point, in world units.
+pub const SIM_ERASE_REACH: u32 = 400;
+/// Width of simulated strokes, in world units.
+pub const SIM_STROKE_WIDTH: u32 = 32;
+/// Colour of simulated strokes.
+pub const SIM_COLOR: wb_core::Rgba = wb_core::Rgba([0, 0, 0, 255]);
+
+/// Seed `wb-sim` uses when none is given.
+pub const SIM_DEFAULT_SEED: u64 = 1;
+/// Peers `wb-sim` runs when no count is given.
+pub const SIM_DEFAULT_PEERS: usize = 3;
+/// Edits `wb-sim` makes when no count is given.
+pub const SIM_DEFAULT_EDITS: usize = 1_000;
+/// Chance that `wb-sim` loses a message when none is given.
+pub const SIM_DEFAULT_LOSS: f64 = 0.1;
+/// Chance that `wb-sim` delivers a message twice.
+pub const SIM_DUPLICATE: f64 = 0.05;
+/// Milliseconds every `wb-sim` message takes at least.
+pub const SIM_LATENCY_MS: u64 = 20;
+/// Most extra milliseconds a `wb-sim` message takes; more than the edit interval, so messages
+/// overtake each other.
+pub const SIM_JITTER_MS: u64 = 40;

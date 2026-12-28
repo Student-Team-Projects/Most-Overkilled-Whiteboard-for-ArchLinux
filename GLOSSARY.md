@@ -5,6 +5,7 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | Term | Meaning |
 |---|---|
 | **Board** | one shared whiteboard, identified by `BoardId`; its state = strokes + tombstones |
+| **Board file** | a saved picture of a board: page count and visible strokes; opens as a new session (ADR 0042) |
 | **Board view** | borrowed board, spatial index and decoded-point cache that the backend lends to the frontend for rendering |
 | **Backend** | owner of board editing, session networking and file operations for a whiteboard |
 | **Bootstrap node** | a known libp2p peer that helps a node join the Kademlia network |

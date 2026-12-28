@@ -24,6 +24,9 @@ thiserror = "2"
 sha2 = "0.10"
 log = "0.4"
 getrandom = "0.3"
+tempfile = "3"
+rand = { version = "0.9", default-features = false }
+rand_chacha = "0.9"
 if-addrs = "0.15"
 toml = "0.9"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
