@@ -1,7 +1,7 @@
 //! The queues on each side of the UI ↔ network boundary (ADR 0033), without threads.
 
-use wb_app::net_queues::{EventBacklog, Outbox};
-use wb_app::net_thread::NetEvent;
+use wb_backend::session::net_queues::{EventBacklog, Outbox};
+use wb_backend::session::net_thread::NetEvent;
 use wb_core::{Board, Op, TombstoneBoard};
 
 use crate::support::config::{ALICE, QUEUE_LIMIT};

@@ -1,0 +1,19 @@
+//! Runtime tunables for the backend's network thread.
+
+/// Where the network thread listens: every interface, on a port the OS picks (ADR 0032 §9).
+pub const NET_LISTEN_ADDRESS: std::net::SocketAddr =
+    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 0);
+
+/// Board ops the backend keeps for the network thread at most (ADR 0033); when they are all
+/// taken, new edits wait until it has room.
+pub const NET_OUTBOX_LIMIT: usize = 256;
+/// Events the network thread queues for the backend at most; past that it stops reading the link
+/// until the backend catches up.
+pub const NET_EVENT_QUEUE: usize = 256;
+/// While a joined board has no peers, how often the network thread publishes it in the DHT and
+/// looks it up again: the first try usually runs before the DHT has any neighbours.
+pub const DHT_REJOIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+/// Commands the network thread queues before the backend keeps the rest in its outbox.
+pub const NET_COMMAND_QUEUE: usize = 64;
+/// Maximum delay between network maintenance ticks while no link event arrives.
+pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);

@@ -1,7 +1,6 @@
 //! Named test parameters.
 
 use wb_core::{PeerId, Rgba};
-use wb_net::Time;
 
 /// Author of every test stroke.
 pub const AUTHOR: PeerId = PeerId(0);
@@ -59,32 +58,11 @@ pub const ZOOM_FACTOR: std::ops::Range<f32> = 0.001..1_000.0;
 pub const MAX_ZOOM_STEPS: usize = 8;
 /// How far the world point under the anchor may drift while zooming, in screen pixels.
 pub const ANCHOR_TOLERANCE_PX: f32 = 0.1;
-/// Maximum wait for an idle network thread to report its next scheduled tick.
-pub const NET_TICK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// Board owned by network driver fixtures.
 pub const NET_BOARD: wb_core::BoardId = wb_core::BoardId([7; 8]);
 /// Loopback listener with an OS-selected port.
 pub const NET_LISTEN: std::net::SocketAddr =
     std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
-/// Startup time delivered to link maintenance.
-pub const NET_CLOCK_FIRST: u64 = 41;
-/// Clock inputs covering backward steps and saturation.
-pub const NET_CLOCK_SAMPLES: [u64; 6] = [41, 39, 57, u64::MAX, 0, u64::MAX - 1];
-/// Independently specified monotonic output for the clock inputs.
-pub const NET_CLOCK_EXPECTED: [Time; 6] = [
-    Time(41),
-    Time(41),
-    Time(57),
-    Time(u64::MAX),
-    Time(u64::MAX),
-    Time(u64::MAX),
-];
-/// Marker used only in the subprocess that tests Drop's stderr report.
-pub const NET_DROP_CHILD_ENV: &str = "WB_APP_TEST_NET_DROP_CHILD";
-/// Structured join failure reported by fallback cleanup.
-pub const NET_DROP_REPORT: &str = "failed to stop network thread: network thread panicked";
-
 /// A session code a user typed instead of the offered one.
 pub const TYPED_CODE: &str = "our-maths-class";
 /// The session code of the board being joined.
@@ -106,8 +84,6 @@ pub const SYNC_CODE: &str = "test-sync-code";
 pub const NET_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Pause between polls of a net thread's events.
 pub const NET_POLL: std::time::Duration = std::time::Duration::from_millis(10);
-/// Limit of the queues under test: room for a few items.
-pub const QUEUE_LIMIT: usize = 8;
 /// Board of the node that only bootstraps the DHT in the rendezvous test.
 pub const DHT_BOOT_CODE: &str = "test-dht-bootstrap";
 /// Session code two peers find each other by through the DHT.

@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::net_thread::NetEvent;
+use super::net_thread::NetEvent;
 
 /// Items waiting for a bounded channel that was full, oldest first. Nothing in it is dropped;
 /// `room` tells the sender how many more items it should hand over before the queue drains.

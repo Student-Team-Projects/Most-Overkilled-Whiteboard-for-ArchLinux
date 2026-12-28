@@ -1,7 +1,7 @@
 use std::{net::UdpSocket, thread};
 
 use tokio::runtime::{Handle, RuntimeFlavor};
-use wb_app::net_thread::{ElapsedTime, NetThread, NetThreadError};
+use wb_backend::session::net_thread::{ElapsedTime, NetThread, NetThreadError};
 
 use crate::support::{config::*, net_thread::panic_after_startup};
 

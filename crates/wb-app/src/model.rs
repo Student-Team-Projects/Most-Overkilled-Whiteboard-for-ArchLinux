@@ -4,10 +4,11 @@ use egui::Rect;
 use wb_core::{Page, PeerId, WorldPos};
 
 use crate::camera::AffineCamera;
-use crate::config::{NET_OUTBOX_LIMIT, SPACE_AROUND_PAGE_PX};
+use crate::config::SPACE_AROUND_PAGE_PX;
 use crate::local_board::{SimpleLocalBoard, StrokeAdmission};
 use crate::stroke_renderer::Naive;
 use crate::tool::ToolState;
+use wb_backend::config::NET_OUTBOX_LIMIT;
 
 /// Everything the window shows: the pen settings, the camera, the board with its pages and the
 /// stroke being drawn. Views only read it; a controller is its only writer.

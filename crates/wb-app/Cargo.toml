@@ -17,10 +17,8 @@ wb-core.workspace = true
 wb-net = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
-tokio = { workspace = true }
 thiserror = { workspace = true }
 getrandom = { workspace = true }
-log = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]

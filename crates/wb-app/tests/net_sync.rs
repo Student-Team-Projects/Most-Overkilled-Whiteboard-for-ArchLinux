@@ -2,10 +2,10 @@
 
 use std::time::Instant;
 
-use wb_app::config::NET_OUTBOX_LIMIT;
 use wb_app::local_board::SimpleLocalBoard;
 use wb_app::model::Model;
-use wb_app::net_thread::{Dht, NetCommand, NetEvent, NetThread};
+use wb_backend::config::NET_OUTBOX_LIMIT;
+use wb_backend::session::net_thread::{Dht, NetCommand, NetEvent, NetThread};
 use wb_core::{Board, Op, TombstoneBoard, WorldPos};
 use wb_net::join::JoinCommand;
 use wb_net::rendezvous::SessionCode;

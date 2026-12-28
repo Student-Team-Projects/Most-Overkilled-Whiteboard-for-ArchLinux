@@ -8,17 +8,17 @@ use std::net::SocketAddr;
 
 use tracing_subscriber::EnvFilter;
 use wb_app::config::{
-    DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, NET_TICK_INTERVAL,
-    TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
+    DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
 };
 use wb_app::controller::PageStackController;
 use wb_app::model::Model;
-use wb_app::net_thread::{Dht, NetCommand, NetEvent, NetThread};
 use wb_app::start_menu::{StartChoice, StartMenu};
 use wb_app::view;
 use wb_app::view::action_bar::SessionStatus;
 use wb_app::view::start_menu::MenuAction;
+use wb_backend::config::{NET_LISTEN_ADDRESS, NET_TICK_INTERVAL};
 use wb_backend::session::NetConfig;
+use wb_backend::session::net_thread::{Dht, NetCommand, NetEvent, NetThread};
 use wb_core::PeerId;
 use wb_net::join::JoinCommand;
 

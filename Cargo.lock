@@ -5842,10 +5842,8 @@ dependencies = [
  "eframe",
  "egui",
  "getrandom 0.3.4",
- "log",
  "proptest",
  "thiserror 2.0.21",
- "tokio",
  "tracing-subscriber",
  "wb-backend",
  "wb-core",
@@ -5858,7 +5856,11 @@ version = "0.1.0"
 dependencies = [
  "log",
  "serde",
+ "thiserror 2.0.21",
+ "tokio",
  "toml",
+ "wb-core",
+ "wb-net",
 ]
 
 [[package]]

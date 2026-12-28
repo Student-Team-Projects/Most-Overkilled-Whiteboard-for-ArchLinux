@@ -16,10 +16,10 @@ use tokio::{
 use wb_core::{BoardId, Op, PeerId};
 use wb_net::{Libp2pLink, LinkEvent, SendError, Time, board_sync::BoardSync, join::JoinCommand};
 
+use super::net_queues::{EventBacklog, Outbox};
 use crate::config::{
     DHT_REJOIN_INTERVAL, NET_COMMAND_QUEUE, NET_EVENT_QUEUE, NET_OUTBOX_LIMIT, NET_TICK_INTERVAL,
 };
-use crate::net_queues::{EventBacklog, Outbox};
 
 type Link = Libp2pLink<Vec<u8>>;
 
@@ -494,5 +494,5 @@ fn op_kind(op: &Op) -> &'static str {
 
 // R2 exception: tick dispatch needs the private maintenance hook.
 #[cfg(test)]
-#[path = "../tests/net_thread_driver.rs"]
+#[path = "../../tests/net_thread_driver.rs"]
 mod tests;
