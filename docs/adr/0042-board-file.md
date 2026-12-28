@@ -18,6 +18,10 @@ Status: accepted · 2026-12-28 · closes G07 (#7) · amends ADR 0001, 0016, 0027
   - A save replaces the file only once the new one is completely written.
   - Closing the window with unsaved changes, including changes from peers, offers save, discard or
     cancel.
+- **Decision — file picker (T58):** `rfd` through the XDG desktop portal, in a thread of its own so
+  the board keeps drawing and syncing while it is open. The portal asks before replacing a file, so
+  the app does not ask again. The Arch package depends on `dbus`, `xdg-desktop-portal` and
+  `xdg-desktop-portal-gtk`.
 - **Decision — versions:** the file has its own version byte, separate from the wire version. The app
   reads only the current version; whoever changes the format decides whether to migrate old files.
 - **Decision — limits (T43 review):** a file is at most 16 MiB and 1000 pages. Open refuses more,

@@ -2,13 +2,18 @@
 
 use std::path::PathBuf;
 
+use egui::ViewportCommand;
+
 use crate::config::{
-    APP_ID, INITIAL_WINDOW_SIZE, PDF_FILE_NAME_PREFIX, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
+    APP_ID, FILE_NAME_PREFIX, INITIAL_WINDOW_SIZE, SAVE_SHORTCUT, TOOLBAR_WIDTH_PX,
+    TOOLTIP_DELAY_SECONDS,
 };
 use crate::controller::PageStackController;
 use crate::export_dialog::ExportDialog;
+use crate::file_picker::PendingPick;
 use crate::model::Model;
 use crate::notices::{NoticeKind, Notices};
+use crate::saving::{CloseAnswer, SaveOutcome, Saving};
 use crate::start_menu::StartMenu;
 use crate::view;
 use crate::view::action_bar::BarAction;
@@ -17,32 +22,72 @@ use crate::view::start_menu::MenuAction;
 use wb_backend::{Backend, session::StartChoice};
 
 enum App {
-    Menu(StartMenu),
+    Menu(MenuScreen),
     Board(Box<BoardScreen>),
+}
+
+impl App {
+    /// The start menu, or the board from the file at `open` if it opens; a file that does not
+    /// open leaves the start menu showing why.
+    fn start(open: Option<PathBuf>, window: &egui::Context) -> Self {
+        let mut menu = StartMenu::new();
+        match open.and_then(|path| menu.open_file(&path)) {
+            Some(choice) => Self::Board(Box::new(BoardScreen::new(choice, window.clone()))),
+            None => Self::Menu(MenuScreen { menu, pick: None }),
+        }
+    }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         match self {
             Self::Menu(menu) => {
-                let action = egui::CentralPanel::default()
-                    .show(ui, |ui| view::start_menu::show(ui, menu))
-                    .inner;
-                let choice = match action {
-                    Some(MenuAction::Create) => menu.create(),
-                    Some(MenuAction::Join) => menu.join(),
-                    None => None,
-                };
-                if let Some(choice) = choice {
+                if let Some(choice) = menu.ui(ui) {
                     let wake = ui.ctx().clone();
                     *self = Self::Board(Box::new(BoardScreen::new(choice, wake)));
                 }
             }
             Self::Board(board) => {
                 if board.ui(ui, frame) {
-                    *self = Self::Menu(StartMenu::new());
+                    *self = Self::Menu(MenuScreen {
+                        menu: StartMenu::new(),
+                        pick: None,
+                    });
                 }
             }
+        }
+    }
+}
+
+struct MenuScreen {
+    menu: StartMenu,
+    pick: Option<PendingPick>,
+}
+
+impl MenuScreen {
+    /// Shows the start menu for one frame; returns how the user chose to start, if they did.
+    fn ui(&mut self, ui: &mut egui::Ui) -> Option<StartChoice> {
+        let action = egui::CentralPanel::default()
+            .show(ui, |ui| {
+                view::start_menu::show(ui, &mut self.menu, self.pick.is_some())
+            })
+            .inner;
+        let picked = self.pick.as_ref().and_then(PendingPick::try_take);
+        if picked.is_some() {
+            self.pick = None;
+        }
+        if let Some(path) = picked.flatten() {
+            return self.menu.open_file(&path);
+        }
+        match action {
+            Some(MenuAction::Create) => self.menu.create(),
+            Some(MenuAction::Join) => self.menu.join(),
+            Some(MenuAction::OpenFile) => {
+                self.pick
+                    .get_or_insert_with(|| PendingPick::open_board(ui.ctx().clone()));
+                None
+            }
+            None => None,
         }
     }
 }
@@ -52,6 +97,7 @@ struct BoardScreen {
     controller: PageStackController,
     export: Option<ExportDialog>,
     notices: Notices,
+    saving: Saving,
 }
 
 impl BoardScreen {
@@ -67,10 +113,12 @@ impl BoardScreen {
             controller: PageStackController::default(),
             export: None,
             notices,
+            saving: Saving::default(),
         }
     }
 
-    /// Shows the board for one frame; returns whether the user asked to go back to the start menu.
+    /// Shows the board for one frame; returns whether the user asked to go back to the start menu
+    /// while no save picker is open.
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) -> bool {
         self.model.backend.poll();
         self.model.finish_waiting_stroke();
@@ -83,6 +131,10 @@ impl BoardScreen {
             .inner;
         if bar_action == Some(BarAction::ExportPdf) {
             self.open_export_dialog();
+        }
+        let save_pressed = ui.input_mut(|input| input.consume_shortcut(&SAVE_SHORTCUT));
+        if save_pressed || bar_action == Some(BarAction::Save) {
+            self.saving.save(self.save_picker(ui.ctx()));
         }
         let toolbar_commands = egui::Panel::left("toolbar")
             .resizable(false)
@@ -104,6 +156,7 @@ impl BoardScreen {
             canvas.paint(&mut self.model);
         });
         self.show_export_dialog(ui.ctx(), now);
+        self.handle_close(ui.ctx(), now);
         view::notices::show(ui.ctx(), self.notices.showing(now));
         self.model.backend.publish();
         let retry = self
@@ -116,12 +169,48 @@ impl BoardScreen {
         {
             ui.ctx().request_repaint_after(after);
         }
-        bar_action == Some(BarAction::BackToMenu)
+        bar_action == Some(BarAction::BackToMenu) && !self.saving.is_picking()
+    }
+
+    /// Keeps the window open while it has unsaved changes and asks what to do with them; saves
+    /// when the save picker closes and closes the window when that save was the answer.
+    fn handle_close(&mut self, context: &egui::Context, now: f64) {
+        let unsaved = self.model.backend.has_unsaved_changes();
+        if context.input(|input| input.viewport().close_requested())
+            && !self.saving.close_requested(unsaved)
+        {
+            context.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+        if self.saving.asks_to_close()
+            && let Some(answer) = view::close_question::show(context)
+        {
+            if answer == CloseAnswer::Discard {
+                context.send_viewport_cmd(ViewportCommand::Close);
+            }
+            self.saving.answer(answer, self.save_picker(context));
+        }
+        match self.saving.finish(&mut self.model.backend) {
+            Some(SaveOutcome::Saved { message, close }) => {
+                self.notices.post(NoticeKind::Info, message, now);
+                if close {
+                    context.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+            Some(SaveOutcome::Failed(reason)) => self.notices.post(NoticeKind::Error, reason, now),
+            Some(SaveOutcome::Cancelled) | None => {}
+        }
+    }
+
+    /// Opens, when called, a save picker suggesting a file named after this board's code.
+    fn save_picker(&self, context: &egui::Context) -> impl FnOnce() -> PendingPick + use<> {
+        let file_name = Saving::file_name(self.model.backend.status().code.as_str());
+        let context = context.clone();
+        move || PendingPick::save_board(file_name, context)
     }
 
     fn open_export_dialog(&mut self) {
         let file = format!(
-            "{PDF_FILE_NAME_PREFIX}{}.pdf",
+            "{FILE_NAME_PREFIX}{}.pdf",
             self.model.backend.status().code.as_str()
         );
         let path = std::env::var_os("HOME").map_or_else(
@@ -164,12 +253,13 @@ fn show_tooltips_while_pointer_moves(context: &egui::Context) {
 /// The error reported by the desktop window runner.
 pub type RunError = eframe::Error;
 
-/// Opens the desktop window and runs it until it closes.
+/// Opens the desktop window and runs it until it closes. With `open`, starts on a new board with
+/// the picture in that board file, or in the start menu saying why the file does not open.
 ///
 /// # Errors
 ///
 /// Returns the window runner's error if it cannot start or run the GUI.
-pub fn run() -> Result<(), RunError> {
+pub fn run(open: Option<PathBuf>) -> Result<(), RunError> {
     eframe::run_native(
         "Most Overkilled Whiteboard",
         eframe::NativeOptions {
@@ -180,7 +270,7 @@ pub fn run() -> Result<(), RunError> {
         },
         Box::new(|creation_context| {
             show_tooltips_while_pointer_moves(&creation_context.egui_ctx);
-            Ok(Box::new(App::Menu(StartMenu::new())))
+            Ok(Box::new(App::start(open, &creation_context.egui_ctx)))
         }),
     )
 }

@@ -2,6 +2,7 @@
 //! optional address.
 
 use wb_backend::config::{SESSION_CODE_ALPHABET, SESSION_CODE_GROUP_LEN, SESSION_CODE_GROUPS};
+use wb_backend::files::BoardFileError;
 use wb_backend::session::{JoinAddress, JoinError};
 use wb_backend::session::{StartChoice, StartError};
 use wb_frontend::start_menu::StartMenu;
@@ -152,4 +153,46 @@ fn a_successful_choice_clears_the_previous_error() {
     assert!(menu.error().is_some());
     assert!(menu.create().is_some());
     assert_eq!(menu.error(), None);
+}
+
+#[allow(clippy::expect_used)] // no scratch folder means the test cannot run
+fn saved_board() -> (tempfile::TempDir, std::path::PathBuf) {
+    let folder = tempfile::tempdir().expect("a scratch folder");
+    let path = folder.path().join("board.wb");
+    let mut backend = crate::support::saving::backend_with_a_stroke();
+    assert!(backend.save(&path).is_ok());
+    (folder, path)
+}
+
+#[test]
+fn open_file_starts_a_new_board_with_its_picture_and_a_code_nobody_typed() {
+    let (_folder, path) = saved_board();
+    let mut menu = StartMenu::new();
+    TYPED_CODE.clone_into(&mut menu.new_code);
+    match menu.open_file(&path) {
+        Some(StartChoice::OpenFile { code, file }) => {
+            assert_ne!(code.as_str(), TYPED_CODE);
+            assert_eq!(file.strokes.len(), 1);
+        }
+        other => panic!("expected an opened file, got {other:?}"),
+    }
+    assert_eq!(menu.error(), None);
+}
+
+#[test]
+fn a_file_that_does_not_open_stays_in_the_menu_with_the_reason() {
+    let (_folder, path) = saved_board();
+    let mut menu = StartMenu::new();
+    assert_eq!(menu.open_file(&path.with_extension("missing")), None);
+    assert!(matches!(
+        menu.error(),
+        Some(StartError::File(BoardFileError::Read(_)))
+    ));
+
+    assert!(std::fs::write(&path, b"not a board").is_ok());
+    assert_eq!(menu.open_file(&path), None);
+    assert!(matches!(
+        menu.error(),
+        Some(StartError::File(BoardFileError::NotABoardFile))
+    ));
 }

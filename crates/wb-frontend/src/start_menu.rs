@@ -1,4 +1,6 @@
-//! The start menu: create a board or join one by session code.
+//! The start menu: create a board, join one by session code or open a board file.
+
+use std::path::Path;
 
 use wb_backend::session::{StartChoice, StartError};
 
@@ -46,6 +48,14 @@ impl StartMenu {
     /// the code or an address that is neither `ip:port` nor a QUIC multiaddr.
     pub fn join(&mut self) -> Option<StartChoice> {
         let choice = StartChoice::join(&self.join_code, &self.join_address);
+        self.settle(choice)
+    }
+
+    /// Chooses a new board with the picture in the file at `path` and a new random code; the
+    /// typed codes are not used. Returns `None` and keeps the reason in `error` when the file
+    /// cannot be read or is not a whole board file of this version.
+    pub fn open_file(&mut self, path: &Path) -> Option<StartChoice> {
+        let choice = StartChoice::open_file(path);
         self.settle(choice)
     }
 

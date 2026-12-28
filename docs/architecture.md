@@ -7,7 +7,7 @@ Crates, seams, and runtime structure. Intent → `docs/README.md` · decisions �
 
 ```mermaid
 flowchart TD
-    app["wb-app · launcher: main, --logs"] --> fe["wb-frontend: window, tools, camera, renderer"]
+    app["wb-app · launcher: main, --logs, open"] --> fe["wb-frontend: window, tools, camera, renderer"]
     fe --> be["wb-backend: board · session · files"]
     fe --> core["wb-core: types, CRDT board, codec, index"]
     be --> net["wb-net: wire format, transports, discovery, Time"]
@@ -60,7 +60,7 @@ resends its whole log through 6–7 (ADR 0035).
 | `wb-net` | wire format, `Libp2pLink` adapter, concrete `Sim`, discovery and injected `Time` | core |
 | `wb-backend` | board editing, index and shared point cache; session start, net thread, queues and `BoardSync`; files module for save/load and PDF; simulation and `wb-sim` | core, net |
 | `wb-frontend` | window, tools, camera, renderer and views | core, backend |
-| `wb-app` | `wb` launcher and `--logs` setup | frontend |
+| `wb-app` | `wb` launcher: `--logs` setup and `wb open <file>` | frontend |
 
 `wb-core` knows no IO, GUI, or sockets. Network adapters belong to `wb-net`; the backend owns the
 board and session thread. Save/load and PDF belong in the backend when implemented; the frontend

@@ -13,9 +13,11 @@ wb-core.workspace = true
 eframe = { workspace = true }
 egui = { workspace = true }
 thiserror.workspace = true
+rfd.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tempfile.workspace = true
 
 [[test]]
 name = "main"

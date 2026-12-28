@@ -6,7 +6,10 @@ pkgdesc="Peer-to-peer whiteboard: draw together with peers on a shared board"
 arch=(x86_64)
 url="https://github.com/Student-Team-Projects/Most-Overkilled-Whiteboard-for-ArchLinux"
 license=(MIT)
-depends=(gcc-libs glibc libglvnd libxkbcommon libxkbcommon-x11 wayland libx11 libxcb libxcursor libxi)
+# The file picker talks to the XDG desktop portal through libdbus, loaded at run time; the GTK
+# portal gives every desktop a file chooser, and a desktop's own portal (e.g. KDE's) still wins.
+depends=(gcc-libs glibc libglvnd libxkbcommon libxkbcommon-x11 wayland libx11 libxcb libxcursor libxi
+         dbus xdg-desktop-portal xdg-desktop-portal-gtk)
 optdepends=('vulkan-icd-loader: draw through Vulkan instead of OpenGL')
 makedepends=(cargo)
 options=(!lto)

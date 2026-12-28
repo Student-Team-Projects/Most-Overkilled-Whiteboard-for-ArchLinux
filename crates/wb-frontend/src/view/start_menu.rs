@@ -1,4 +1,4 @@
-//! The start menu screen: a new board, a join by code, and a placeholder for opening a file.
+//! The start menu screen: a new board, a join by code, and opening a board file.
 
 use egui::{Button, Key, Response, RichText, TextEdit};
 
@@ -12,11 +12,13 @@ pub enum MenuAction {
     Create,
     /// Join the board with the typed code and address.
     Join,
+    /// Pick a board file to open.
+    OpenFile,
 }
 
 /// Shows `menu` centred in `ui` and returns what the user asked for this frame. Edits only the
-/// typed text; choosing is left to the caller.
-pub fn show(ui: &mut egui::Ui, menu: &mut StartMenu) -> Option<MenuAction> {
+/// typed text; choosing is left to the caller. While `picking` a file, the open button is off.
+pub fn show(ui: &mut egui::Ui, menu: &mut StartMenu, picking: bool) -> Option<MenuAction> {
     let mut action = None;
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() / 4.0);
@@ -43,8 +45,15 @@ pub fn show(ui: &mut egui::Ui, menu: &mut StartMenu) -> Option<MenuAction> {
         }
         ui.separator();
 
-        ui.add_enabled(false, Button::new("Open a file…"))
-            .on_disabled_hover_text("Opening a saved board comes with save/load (T43 #87)");
+        ui.heading("Open a file");
+        ui.label("A saved board opens as a new board with a new code.");
+        if ui
+            .add_enabled(!picking, Button::new("Open a file…"))
+            .on_disabled_hover_text("Choose the file in the file picker")
+            .clicked()
+        {
+            action = Some(MenuAction::OpenFile);
+        }
 
         if let Some(error) = menu.error() {
             ui.add_space(ui.spacing().item_spacing.y * 2.0);

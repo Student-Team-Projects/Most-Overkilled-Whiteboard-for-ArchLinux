@@ -1,6 +1,6 @@
 //! Every runtime tunable of the app: world scale, zoom, tools, encoding and window styling.
 
-use egui::{Color32, Stroke, Vec2};
+use egui::{Color32, Key, KeyboardShortcut, Modifiers, Stroke, Vec2};
 use wb_core::Rgba;
 
 /// World units in one screen pixel at zoom 1 (ADR 0014).
@@ -65,7 +65,7 @@ pub const START_MENU_TITLE_SIZE: f32 = 32.0;
 /// Width of each text field in the start menu, in screen pixels.
 pub const START_MENU_FIELD_WIDTH_PX: f32 = 320.0;
 
-/// Font size of the save, open, copy and PDF icons in the top bar.
+/// Font size of the back, save, copy and PDF icons in the top bar.
 pub const ACTION_ICON_SIZE: f32 = 20.0;
 /// Font size of the Draw and Erase icons in the toolbar.
 pub const TOOL_ICON_SIZE: f32 = 24.0;
@@ -85,8 +85,15 @@ pub const STROKE_WIDTH_PREVIEW_INSET_PX: f32 = 8.0;
 pub const EXPORT_DIALOG_WIDTH_PX: f32 = 480.0;
 /// Width of the page list and file path fields in the PDF export dialog, in screen pixels.
 pub const EXPORT_DIALOG_FIELD_WIDTH_PX: f32 = 420.0;
-/// Start of the file name the PDF export dialog suggests; the session code and `.pdf` follow.
-pub const PDF_FILE_NAME_PREFIX: &str = "whiteboard-";
+/// Start of the file names suggested for a saved board and an exported PDF; the session code and
+/// the extension follow.
+pub const FILE_NAME_PREFIX: &str = "whiteboard-";
+/// Extension of a board file, without the dot.
+pub const BOARD_FILE_EXTENSION: &str = "wb";
+/// Saves the board to a file the user picks: Ctrl+S.
+pub const SAVE_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+/// Name the file picker shows for its board file filter.
+pub const BOARD_FILE_FILTER_NAME: &str = "Whiteboard";
 
 /// How long a notice stays on screen, in seconds.
 pub const NOTICE_SECONDS: f64 = 6.0;

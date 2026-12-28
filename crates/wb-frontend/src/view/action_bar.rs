@@ -10,19 +10,16 @@ use crate::config::ACTION_ICON_SIZE;
 pub enum BarAction {
     /// Close this board and go back to the start menu.
     BackToMenu,
+    /// Save the board to a file.
+    Save,
     /// Open the PDF export dialog.
     ExportPdf,
 }
 
-/// Shows the back-to-menu button; the save and open buttons, which do nothing yet (each tooltip
-/// names the task that wires it up); the PDF export button; and on the right the session code and
+/// Shows the back-to-menu button; the save and PDF export buttons; and on the right the session code and
 /// address, each with a copy button, the peer count and the last network problem. Returns the
 /// button the user pressed, if any.
 pub fn show(ui: &mut egui::Ui, status: &SessionStatus) -> Option<BarAction> {
-    let icons_and_descriptions = [
-        ("💾", "Save the board to a file (T43 #87)"),
-        ("📂", "Open a board file (T43 #87)"),
-    ];
     ui.horizontal(|ui| {
         let mut action = None;
         let home = RichText::new("🏠").size(ACTION_ICON_SIZE);
@@ -34,9 +31,13 @@ pub fn show(ui: &mut egui::Ui, status: &SessionStatus) -> Option<BarAction> {
             action = Some(BarAction::BackToMenu);
         }
         ui.separator();
-        for (icon, description) in icons_and_descriptions {
-            let icon = RichText::new(icon).size(ACTION_ICON_SIZE);
-            ui.button(icon).on_hover_text(description);
+        let save = RichText::new("💾").size(ACTION_ICON_SIZE);
+        if ui
+            .button(save)
+            .on_hover_text("Save the board to a file (Ctrl+S)")
+            .clicked()
+        {
+            action = Some(BarAction::Save);
         }
         let pdf = RichText::new("📄").size(ACTION_ICON_SIZE);
         if ui
