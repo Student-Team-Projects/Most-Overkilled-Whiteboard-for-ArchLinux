@@ -12,7 +12,7 @@ Write effects in prose; signatures live in code, documented per `RULES.md` R1.
   and share the suite when a second impl exists (ADR 0038).
 - Changing a contract = an ADR line, called out in the PR; approving the PR is agreeing (`docs/team.md`).
 
-`LocalBoard`, `Controller`, and `InboxOperations` also use their existing concrete implementations
+`Backend`, `LocalBoard`, `Controller`, and `InboxOperations` also use their existing concrete implementations
 until a second exists (ADR 0038); they add no seam traits.
 
 ## Shared types (`wb-core`)
@@ -28,11 +28,10 @@ until a second exists (ADR 0038); they add no seam traits.
 - `StrokePoints` — decoded origin and signed 32-bit offsets, materialized on demand.
 - `Stroke` — id, Lamport timestamp, color, width in world units (ADR 0013), bounding box, and encoded points.
 - `Op` — `Add(Stroke)`, `Erase { id, target }`, or `AddPage { id, count }` (ADR 0027); new variants may be added (ADR 0015).
-- `Time` — injected millisecond time; drivers provide it and it is never read from the OS.
-- `Outgoing` — sans-IO destination peer and message.
 
 Wire types (`wb-net`, discovery payloads are generic):
 
+- `Time` — injected millisecond time; drivers provide it and it is never read from the OS.
 - `Packet` — wire magic, version, and body.
 - `Body` — either a discovery message or a board id paired with a `BoardMsg`.
 - `BoardMsg` — one operation, for live broadcast or full-log catch-up (ADR 0035).
@@ -73,6 +72,7 @@ Coordinate rule: every coordinate computation is `i64`; `i32` exists only as dec
 | `Discovery` | `discovery.md` | accepted · ADR 0032 |
 | Broadcast (part of `BoardSync`) | `broadcast.md` | accepted · ADR 0035 |
 | `BoardSync` (protocol owner) | `board-sync.md` | accepted · ADR 0035 |
+| `Backend` (concrete component) | `backend.md` | accepted · ADR 0039 |
 
 Statuses include the amendments above. Contract changes go through an ADR line and a PR;
 approving the PR is agreement to that change.

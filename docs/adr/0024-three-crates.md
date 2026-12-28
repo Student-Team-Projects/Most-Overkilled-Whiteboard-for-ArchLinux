@@ -1,6 +1,6 @@
 # 0024 — Three crates, split by what they hold
 
-Status: accepted · 2026-10-16 · closes G31
+Status: superseded by ADR 0039 · originally accepted 2026-10-16 · closes G31
 
 - **Decision:** the workspace has 3 crates: `wb-core` (pure logic: model, CRDT, codec, index),
   `wb-net` (protocol, transports, discovery, sim + `wb-sim` binary) and `wb-app` (UI, rendering,

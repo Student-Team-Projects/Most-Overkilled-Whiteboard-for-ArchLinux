@@ -12,20 +12,11 @@ name = "wb"
 path = "src/main.rs"
 
 [dependencies]
-wb-core = { workspace = true, features = ["ecolor"] }
-wb-net = { workspace = true }
-eframe = { workspace = true }
-egui = { workspace = true }
-tokio = { workspace = true }
-thiserror = { workspace = true }
-getrandom = { workspace = true }
-toml = { workspace = true }
-serde = { workspace = true }
-log = { workspace = true }
-tracing-subscriber = { workspace = true }
+wb-frontend.workspace = true
+tracing-subscriber.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
+toml.workspace = true
 
 [[test]]
 name = "main"

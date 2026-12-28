@@ -1,6 +1,6 @@
 //! Log lines for dropped datagrams, written on tick: at most one per reason every 10 s.
 
-use wb_core::Time;
+use crate::Time;
 
 use crate::config::REJECT_LOG_EVERY_MS;
 use crate::envelope::{Reason, Reject};

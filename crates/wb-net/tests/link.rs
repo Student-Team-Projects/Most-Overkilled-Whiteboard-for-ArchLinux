@@ -271,9 +271,9 @@ async fn adapter_obeys_capped_backoff_then_recovers_without_replaying_old_queue(
     raw.shutdown().await;
     let probe = DialProbe::new(raw.addr).await;
     for deadline in ADAPTER_RETRIES {
-        link.tick(wb_core::Time(deadline - 1));
+        link.tick(wb_net::Time(deadline - 1));
         probe.quiet(&mut link).await;
-        link.tick(wb_core::Time(deadline));
+        link.tick(wb_net::Time(deadline));
         probe.attempt(&mut link).await;
         // Finish the failed QUIC handshake before observing the next injected deadline,
         // so retransmitted packets cannot be mistaken for a new reconnect attempt.

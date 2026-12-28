@@ -5839,8 +5839,15 @@ dependencies = [
 name = "wb-app"
 version = "0.1.0"
 dependencies = [
- "eframe",
- "egui",
+ "toml",
+ "tracing-subscriber",
+ "wb-frontend",
+]
+
+[[package]]
+name = "wb-backend"
+version = "0.1.0"
+dependencies = [
  "getrandom 0.3.4",
  "log",
  "proptest",
@@ -5848,7 +5855,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "toml",
- "tracing-subscriber",
  "wb-core",
  "wb-net",
 ]
@@ -5857,12 +5863,22 @@ dependencies = [
 name = "wb-core"
 version = "0.1.0"
 dependencies = [
- "ecolor",
  "postcard",
  "proptest",
  "serde",
  "thiserror 2.0.21",
  "xxhash-rust",
+]
+
+[[package]]
+name = "wb-frontend"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "proptest",
+ "wb-backend",
+ "wb-core",
 ]
 
 [[package]]

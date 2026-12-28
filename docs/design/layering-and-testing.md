@@ -1,6 +1,8 @@
 # Design: layering and testing
 
-The layering rule as a pipeline: when a fast impl may replace the layer-0 oracle.
+The layering rule as a pipeline: when a fast impl may replace the layer-0 oracle. `wb-core` owns
+shared types and pure algorithms; `wb-net` owns wire and link code; `wb-backend` owns the board and
+session; `wb-frontend` owns the window and renderer; `wb-app` launches the frontend.
 Rule text → `docs/architecture.md` · contracts → `docs/contracts/README.md` · team rules → `docs/team.md`.
 Source for oracle and fast mappings: each contract's Impls table. Camera, cache, and renderer
 start concrete; extract a trait and share their suite when a second impl exists (ADR 0038).

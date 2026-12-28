@@ -8,7 +8,7 @@ use libp2p::{
 };
 
 use super::{BehaviourEvent, Libp2pLink, retry::Retry};
-use wb_core::Time;
+use crate::Time;
 
 const BOARD: wb_core::BoardId = wb_core::BoardId([1; 8]);
 const LISTEN: &str = "127.0.0.1:0";

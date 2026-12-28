@@ -5,7 +5,8 @@ use std::{env, error::Error, net::SocketAddr, path::PathBuf, sync::OnceLock, tim
 
 use clap::{Args, Parser, Subcommand};
 use futures::{AsyncReadExt, AsyncWriteExt};
-use wb_core::{PeerId, Time};
+use wb_core::PeerId;
+use wb_net::Time;
 use wb_net::{
     Body, Libp2pLink, LinkEvent, Packet, Reason,
     config::MAX_DATAGRAM,

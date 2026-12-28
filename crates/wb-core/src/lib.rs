@@ -13,6 +13,6 @@ pub use page::Page;
 pub use spatial_index::{LinearIndex, SpatialIndex};
 
 pub use types::{
-    Aabb, BoardId, EncodedPoints, Intersects, Lamport, Op, OpId, Outgoing, PeerId, Rgba, Stamp,
-    Stroke, StrokeId, StrokePoints, Time, WorldPos,
+    Aabb, BoardId, EncodedPoints, Intersects, Lamport, Op, OpId, PeerId, Rgba, Stamp, Stroke,
+    StrokeId, StrokePoints, WorldPos,
 };
