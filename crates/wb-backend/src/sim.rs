@@ -77,7 +77,8 @@ impl Simulation {
     }
 
     /// The network, for changing its faults and partitioning it; call `settle` afterwards to
-    /// let the peers react.
+    /// let the peers react. A handle joined externally is driven by its caller, not by this
+    /// simulation; `settle` leaves its inbox alone.
     #[must_use]
     pub fn net(&self) -> &SimNet {
         &self.net
@@ -133,11 +134,17 @@ impl Simulation {
         Ok(())
     }
 
-    /// Moves the clock from arrival to arrival until nothing is on its way and no peer has
-    /// anything left to send.
+    /// Moves the clock from arrival to arrival until the managed peers have no events or
+    /// sends left. Arrivals for external handles are left for their owners to consume and
+    /// cannot keep this method running.
     pub fn settle(&mut self) {
         self.exchange();
-        while let Some(due) = self.net.next_arrival() {
+        while let Some(due) = self
+            .peers
+            .iter()
+            .filter_map(|peer| peer.link.next_arrival())
+            .min()
+        {
             self.net.advance_to(due);
             self.exchange();
         }

@@ -251,3 +251,40 @@ fn a_peer_that_joins_a_split_network_is_up_only_with_its_side() {
     assert_eq!(drain(&mut b), vec![LinkEvent::PeerUp(c.local_peer_id())]);
     assert_eq!(drain(&mut c), vec![LinkEvent::PeerUp(b.local_peer_id())]);
 }
+
+#[test]
+fn dropping_a_sim_peer_disconnects_it_and_removes_pending_arrivals() {
+    let (net, mut a, mut b) = pair(
+        SIM_SEED,
+        Chaos {
+            latency: SIM_LATENCY,
+            ..Chaos::default()
+        },
+    );
+    let departed = b.local_peer_id();
+    a.send(departed, &[1]).unwrap();
+    b.send(a.local_peer_id(), &[2]).unwrap();
+    drop(b);
+    assert_eq!(a.send(departed, &[3]), Err(SendError::Disconnected));
+    assert_eq!(drain(&mut a), vec![LinkEvent::PeerDown(departed)]);
+    assert_eq!(net.next_arrival(), None);
+    net.advance_to(Time(SIM_LATENCY));
+    assert_eq!(a.poll_event(), None);
+    net.heal();
+    assert_eq!(a.poll_event(), None);
+    let c = net.join();
+    assert!(c.local_peer_id().0 > departed.0);
+}
+
+#[test]
+fn departure_does_not_repeat_a_partition_peer_down() {
+    let (net, mut a, mut b) = pair(SIM_SEED, Chaos::default());
+    let departed = b.local_peer_id();
+    net.partition(&[departed]);
+    assert_eq!(drain(&mut a), vec![LinkEvent::PeerDown(departed)]);
+    drain(&mut b);
+    drop(b);
+    net.heal();
+    assert_eq!(a.poll_event(), None);
+    assert_eq!(net.next_arrival(), None);
+}

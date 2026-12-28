@@ -34,7 +34,8 @@ pub struct SimNet(Rc<RefCell<Network>>);
 /// One peer's link on a `SimNet`, with the `send` and events of the real link.
 ///
 /// A message is delivered whole or not at all; it may be lost, repeated or overtaken by a later
-/// one. The send queue is never full.
+/// one. The send queue is never full. Dropping the handle unregisters this peer, discards pending
+/// messages to and from it, and queues one `PeerDown` for each connected neighbour.
 #[derive(Debug)]
 pub struct Sim {
     net: SimNet,
@@ -51,6 +52,8 @@ struct Network {
     now: Time,
     /// Events queued so far; numbers each event to keep equal due times in queue order.
     queued: u64,
+    /// Highest peer id allocated; departures never make an id available again.
+    last_peer: u64,
     inboxes: BTreeMap<PeerId, Inbox>,
     /// One side of the partition; empty when the network is whole.
     cut_off: BTreeSet<PeerId>,
@@ -65,6 +68,7 @@ impl SimNet {
             chaos,
             now: Time(0),
             queued: 0,
+            last_peer: 0,
             inboxes: BTreeMap::new(),
             cut_off: BTreeSet::new(),
         })))
@@ -134,10 +138,23 @@ impl Sim {
     ///
     /// # Errors
     ///
-    /// `TooBig` for more than 1200 bytes; `Disconnected` if `peer` is this peer, never joined or
+    /// `TooBig` for more than 1200 bytes; `Disconnected` if `peer` is this peer, departed, never joined or
     /// is on the other side of the partition.
     pub fn send(&mut self, peer: PeerId, bytes: &[u8]) -> Result<(), SendError> {
         self.net.0.borrow_mut().send(self.me, peer, bytes)
+    }
+
+    /// When this peer’s earliest unconsumed event is due, or `None` if its inbox is empty.
+    #[must_use]
+    pub fn next_arrival(&self) -> Option<Time> {
+        self.net
+            .0
+            .borrow()
+            .inboxes
+            .get(&self.me)?
+            .keys()
+            .next()
+            .map(|(due, _)| *due)
     }
 
     /// Takes the next event that is due, or `None`; never waits, since time moves only by
@@ -150,9 +167,34 @@ impl Sim {
     }
 }
 
+impl Drop for Sim {
+    fn drop(&mut self) {
+        self.net.0.borrow_mut().depart(self.me);
+    }
+}
+
 impl Network {
+    fn depart(&mut self, peer: PeerId) {
+        let neighbours: Vec<_> = self
+            .inboxes
+            .keys()
+            .copied()
+            .filter(|other| self.connected(peer, *other))
+            .collect();
+        self.inboxes.remove(&peer);
+        self.cut_off.remove(&peer);
+        for inbox in self.inboxes.values_mut() {
+            inbox
+                .retain(|_, event| !matches!(event, LinkEvent::Received(from, _) if *from == peer));
+        }
+        for neighbour in neighbours {
+            self.queue(neighbour, self.now, LinkEvent::PeerDown(peer));
+        }
+    }
+
     fn join(&mut self) -> PeerId {
-        let me = PeerId(self.inboxes.keys().next_back().map_or(1, |last| last.0 + 1));
+        self.last_peer += 1;
+        let me = PeerId(self.last_peer);
         let others: Vec<PeerId> = self.inboxes.keys().copied().collect();
         self.inboxes.insert(me, Inbox::new());
         for other in others {
