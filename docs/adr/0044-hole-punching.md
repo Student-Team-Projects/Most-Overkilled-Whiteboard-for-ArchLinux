@@ -11,7 +11,7 @@ Status: proposed · 2026-12-28 · replaces ADR 0037 and ADR 0034; amends ADR 001
   2. **Publication:** every address found reachable after joining, by a reservation or by AutoNAT v2,
      is published under the session code at once. AutoNAT does not delay the reservation.
   3. **Session:** a peer reached through a relay gets its board session once DCUtR has a direct
-     connection. If DCUtR fails, or after 20 s, the session opens on the relay.
+     connection. If DCUtR fails, or after 18 s, the session opens on the relay.
   4. **Outcome:** the log says whether the upgrade succeeded and which path the session runs on.
 - **Why:** no server of ours has to exist for two homes to draw together, and there is nothing new
   to configure.

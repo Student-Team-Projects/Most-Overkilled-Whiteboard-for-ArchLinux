@@ -29,8 +29,9 @@ pub const PEER_FORGET_MS: u64 = 120_000;
 /// Maximum time to negotiate a whiteboard stream and authenticate Noise.
 pub const LINK_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// How long a peer reached through a relay may take to get a direct connection before its session
-/// opens on the relay, in injected milliseconds. Covers three QUIC dials of five seconds each.
-pub const DIRECT_UPGRADE_WAIT_MS: u64 = 20_000;
+/// opens on the relay, in injected milliseconds. Covers three QUIC dials of five seconds each,
+/// and ends before libp2p closes the idle relayed connection at about 20 s.
+pub const DIRECT_UPGRADE_WAIT_MS: u64 = 18_000;
 /// Most relays remembered as replacements for the one in use.
 pub const RELAY_CANDIDATES: usize = 16;
 

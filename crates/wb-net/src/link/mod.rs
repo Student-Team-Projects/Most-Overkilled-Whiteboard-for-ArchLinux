@@ -685,13 +685,12 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
                                 libp2p::core::Endpoint::Dialer,
                             )
                             .unwrap_or_default();
-                        unblock_relays(&mut self.swarm, &addresses);
                         let state = self.peers.entry(peer).or_insert_with(Peer::new);
                         let was_provider = state.provider;
                         state.provider = true;
-                        for address in addresses {
-                            if !state.addresses.contains(&address) {
-                                state.addresses.push(address);
+                        for address in &addresses {
+                            if !state.addresses.contains(address) {
+                                state.addresses.push(address.clone());
                             }
                         }
                         if self.swarm.is_connected(&peer) {
@@ -701,6 +700,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
                         if was_provider {
                             continue;
                         }
+                        unblock_relays(&mut self.swarm, &addresses);
                         if let Err(error) = self.swarm.dial(dial)
                             // A pending Kademlia dial can finish normally; only failure starts backoff.
                             && !matches!(error, libp2p::swarm::DialError::DialPeerConditionFalse(_))

@@ -6,7 +6,7 @@ contract → `docs/contracts/link.md` · task → T55 #158.
 ## What the user sees
 
 Nothing new: the same session code works at home, on a LAN and across the internet. The first
-connection takes longer through a NAT, up to about 20 s when no direct path can be found.
+connection takes longer through a NAT, up to about 18 s when no direct path can be found.
 
 ## How two peers meet
 
@@ -25,7 +25,7 @@ sequenceDiagram
     Note over A,B: DCUtR: swap observed addresses, dial each other at the same moment
     alt direct connection opens
         A->>B: Board session on it, relayed connection closed
-    else three attempts fail, or 20 s pass
+    else three attempts fail, or 18 s pass
         A->>B: Board session through R
     end
 ```
