@@ -26,10 +26,6 @@ tracing = "0.1"
 tracing-subscriber.workspace = true
 clap.workspace = true
 
-[[bin]]
-name = "wb-sim"
-path = "src/bin/sim.rs"
-
 [[test]]
 name = "main"
 path = "tests/main.rs"

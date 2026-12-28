@@ -10,8 +10,6 @@ pub mod lan;
 mod reject_log;
 /// Session codes and deterministic rendezvous provider keys.
 pub mod rendezvous;
-/// Deterministic in-process simulation of whiteboard peers.
-pub mod sim;
 mod time;
 
 pub use envelope::{BoardMsg, Body, EncodeError, Packet, Reason, Reject};
