@@ -8,7 +8,7 @@ use crate::config::{
 use crate::controller::PageStackController;
 use crate::export_dialog::ExportDialog;
 use crate::model::Model;
-use crate::notices::{NoticeKind, Notices};
+use crate::notices::{NoticeKind, Notices, Topic};
 use crate::start_menu::StartMenu;
 use crate::view;
 use crate::view::action_bar::BarAction;
@@ -103,14 +103,16 @@ impl BoardScreen {
             self.controller.handle_canvas_input(&mut self.model, &input);
             canvas.paint(&mut self.model);
         });
-        self.show_export_dialog(ui.ctx(), now);
-        view::notices::show(ui.ctx(), self.notices.showing(now));
+        self.show_export_dialog(ui.ctx());
+        if let Some(topic) = view::notices::show(ui.ctx(), self.notices.showing()) {
+            self.notices.dismiss(topic);
+        }
         self.model.backend.publish();
         let retry = self
             .model
             .backend
             .retry_after(self.model.is_stroke_waiting());
-        for after in [retry, self.notices.next_change_in(now)]
+        for after in [retry, self.notices.still_looking_in(now)]
             .into_iter()
             .flatten()
         {
@@ -133,14 +135,14 @@ impl BoardScreen {
 
     /// Shows the export dialog if it is open; closes it after a cancel or a successful export,
     /// which also posts a notice saying where the pages went.
-    fn show_export_dialog(&mut self, context: &egui::Context, now: f64) {
+    fn show_export_dialog(&mut self, context: &egui::Context) {
         let Some(dialog) = &mut self.export else {
             return;
         };
         let close = match view::export_dialog::show(context, dialog) {
             Some(ExportAction::Export) => match dialog.export(self.model.backend.view()) {
                 Some(exported) => {
-                    self.notices.post(NoticeKind::Info, exported, now);
+                    self.notices.post(Topic::Export, NoticeKind::Info, exported);
                     true
                 }
                 None => false,

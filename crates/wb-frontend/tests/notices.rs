@@ -1,15 +1,17 @@
-//! Notices: messages about the session and the user's actions, and how long they stay.
+//! Notices: messages about the session and the user's actions, and when they go away.
 
 use std::time::Duration;
 
-use wb_frontend::config::{JOIN_QUIET_SECONDS, NOTICE_LIMIT, NOTICE_SECONDS};
-use wb_frontend::notices::{NoticeKind, Notices};
+use wb_frontend::config::JOIN_QUIET_SECONDS;
+use wb_frontend::notices::{NoticeKind, Notices, Topic};
 
 use crate::support::config::FACADE_CODE;
 
-fn texts(notices: &Notices, now: f64) -> Vec<(NoticeKind, String)> {
+const LATER: f64 = 1000.0;
+
+fn texts(notices: &Notices) -> Vec<(NoticeKind, String)> {
     notices
-        .showing(now)
+        .showing()
         .map(|notice| (notice.kind, notice.text.clone()))
         .collect()
 }
@@ -22,15 +24,15 @@ fn error(text: &str) -> (NoticeKind, String) {
     (NoticeKind::Error, text.to_owned())
 }
 
-fn after_start(notices: &Notices, now: f64) -> Vec<(NoticeKind, String)> {
-    texts(notices, now).into_iter().skip(1).collect()
+fn still_looking() -> (NoticeKind, String) {
+    info("Nobody with this code found yet; still looking")
 }
 
 #[test]
 fn joining_a_board_says_which_code_it_looks_for() {
     let notices = Notices::for_session(FACADE_CODE, true, 0.0);
     assert_eq!(
-        texts(&notices, 0.0),
+        texts(&notices),
         vec![info(&format!("Joining {FACADE_CODE}…"))]
     );
 }
@@ -39,7 +41,7 @@ fn joining_a_board_says_which_code_it_looks_for() {
 fn a_new_board_says_how_others_join_it() {
     let notices = Notices::for_session(FACADE_CODE, false, 0.0);
     assert_eq!(
-        texts(&notices, 0.0),
+        texts(&notices),
         vec![info(&format!(
             "New board: others join with the code {FACADE_CODE}"
         ))]
@@ -47,89 +49,110 @@ fn a_new_board_says_how_others_join_it() {
 }
 
 #[test]
-fn an_unchanged_status_posts_nothing() {
+fn notices_stay_until_dismissed() {
     let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
-    notices.observe(0, None, 0.1);
-    notices.observe(0, None, 0.2);
-    assert!(after_start(&notices, 0.2).is_empty());
+    notices.observe(0, None, LATER);
+    assert_eq!(texts(&notices).len(), 1);
+    notices.dismiss(Topic::Connection);
+    assert!(texts(&notices).is_empty());
 }
 
 #[test]
-fn the_first_peer_says_connected() {
+fn the_first_peer_replaces_the_joining_notice() {
     let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
     notices.observe(1, None, 1.0);
-    assert_eq!(after_start(&notices, 1.0), vec![info("Connected: 1 peer")]);
+    assert_eq!(texts(&notices), vec![info("Connected: 1 peer")]);
 }
 
 #[test]
-fn more_peers_say_who_joined_and_fewer_say_who_left() {
+fn only_the_newest_peer_change_is_shown() {
     let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
     notices.observe(1, None, 1.0);
     notices.observe(3, None, 1.1);
+    assert_eq!(
+        texts(&notices),
+        vec![info("2 peers joined: 3 peers connected")]
+    );
     notices.observe(2, None, 1.2);
     assert_eq!(
-        after_start(&notices, 1.2),
-        vec![
-            info("Connected: 1 peer"),
-            info("2 peers joined: 3 peers connected"),
-            info("1 peer left: 2 peers connected"),
-        ]
+        texts(&notices),
+        vec![info("1 peer left: 2 peers connected")]
     );
 }
 
 #[test]
-fn losing_every_peer_is_an_error() {
+fn losing_every_peer_is_an_error_until_a_peer_comes_back() {
     let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
     notices.observe(2, None, 1.0);
     notices.observe(0, None, 2.0);
     assert_eq!(
-        after_start(&notices, 2.0).last(),
-        Some(&error("Connection lost: no peers connected"))
+        texts(&notices),
+        vec![error("Connection lost: no peers connected")]
+    );
+    notices.observe(1, None, 3.0);
+    assert_eq!(texts(&notices), vec![info("Connected: 1 peer")]);
+}
+
+#[test]
+fn a_dismissed_peer_change_comes_back_with_the_next_change() {
+    let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
+    notices.observe(1, None, 1.0);
+    notices.dismiss(Topic::Connection);
+    notices.observe(1, None, 2.0);
+    assert!(texts(&notices).is_empty());
+    notices.observe(2, None, 3.0);
+    assert_eq!(
+        texts(&notices),
+        vec![info("1 peer joined: 2 peers connected")]
     );
 }
 
 #[test]
-fn a_new_problem_is_posted_once_as_an_error() {
-    let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
+fn a_problem_shows_as_an_error_until_it_clears() {
+    let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
+    notices.dismiss(Topic::Connection);
     notices.observe(0, Some("cannot join: no route"), 1.0);
-    notices.observe(0, Some("cannot join: no route"), 1.1);
-    notices.observe(0, Some("op not sent: closed"), 1.2);
-    assert_eq!(
-        after_start(&notices, 1.2),
-        vec![error("cannot join: no route"), error("op not sent: closed")]
-    );
+    notices.observe(0, Some("cannot join: no route"), LATER);
+    assert_eq!(texts(&notices), vec![error("cannot join: no route")]);
+    notices.observe(0, None, LATER + 1.0);
+    assert!(texts(&notices).is_empty());
 }
 
 #[test]
-fn a_problem_that_clears_and_comes_back_is_posted_again() {
-    let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
+fn a_new_problem_replaces_the_old_one() {
+    let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
+    notices.dismiss(Topic::Connection);
     notices.observe(0, Some("cannot join: no route"), 1.0);
-    notices.observe(0, None, 1.1);
-    notices.observe(0, Some("cannot join: no route"), 1.2);
-    assert_eq!(
-        after_start(&notices, 1.2),
-        vec![
-            error("cannot join: no route"),
-            error("cannot join: no route")
-        ]
-    );
+    notices.observe(0, Some("op not sent: closed"), 2.0);
+    assert_eq!(texts(&notices), vec![error("op not sent: closed")]);
+}
+
+#[test]
+fn a_dismissed_problem_stays_dismissed_until_it_changes_or_comes_back() {
+    let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
+    notices.dismiss(Topic::Connection);
+    notices.observe(0, Some("cannot join: no route"), 1.0);
+    notices.dismiss(Topic::Problem);
+    notices.observe(0, Some("cannot join: no route"), 2.0);
+    assert!(texts(&notices).is_empty());
+    notices.observe(0, None, 3.0);
+    notices.observe(0, Some("cannot join: no route"), 4.0);
+    assert_eq!(texts(&notices), vec![error("cannot join: no route")]);
 }
 
 #[test]
 fn a_join_that_finds_nobody_for_a_while_says_it_is_still_looking_once() {
-    let still_looking = info("Nobody with this code found yet; still looking");
-    let count = |notices: &Notices, now| {
-        texts(notices, now)
-            .iter()
-            .filter(|&notice| notice == &still_looking)
-            .count()
-    };
     let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
     notices.observe(0, None, JOIN_QUIET_SECONDS - 0.1);
-    assert_eq!(count(&notices, JOIN_QUIET_SECONDS - 0.1), 0);
+    assert_eq!(
+        texts(&notices),
+        vec![info(&format!("Joining {FACADE_CODE}…"))]
+    );
     notices.observe(0, None, JOIN_QUIET_SECONDS);
-    notices.observe(0, None, JOIN_QUIET_SECONDS + 1.0);
-    assert_eq!(count(&notices, JOIN_QUIET_SECONDS + 1.0), 1);
+    assert_eq!(texts(&notices), vec![still_looking()]);
+    notices.dismiss(Topic::Connection);
+    notices.observe(0, None, LATER);
+    assert!(texts(&notices).is_empty());
 }
 
 #[test]
@@ -140,51 +163,45 @@ fn a_join_that_connected_or_a_new_board_never_says_still_looking() {
     joined.observe(0, None, JOIN_QUIET_SECONDS + 1.0);
     let mut new_board = Notices::for_session(FACADE_CODE, false, 0.0);
     new_board.observe(0, None, JOIN_QUIET_SECONDS + 1.0);
-    let still_looking = info("Nobody with this code found yet; still looking");
-    assert!(!texts(&joined, JOIN_QUIET_SECONDS + 1.0).contains(&still_looking));
-    assert!(!texts(&new_board, JOIN_QUIET_SECONDS + 1.0).contains(&still_looking));
+    assert!(!texts(&joined).contains(&still_looking()));
+    assert!(!texts(&new_board).contains(&still_looking()));
 }
 
 #[test]
-fn a_notice_goes_away_after_its_time() {
+fn notices_of_different_topics_show_together_oldest_first() {
     let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
-    notices.post(NoticeKind::Info, "Exported", 1.0);
-    assert_eq!(texts(&notices, NOTICE_SECONDS).len(), 1);
+    notices.observe(0, Some("cannot join: no route"), 1.0);
+    notices.post(Topic::Export, NoticeKind::Info, "Exported 1 page to a.pdf");
     assert_eq!(
-        texts(&notices, 1.0 + NOTICE_SECONDS - 0.01),
-        vec![info("Exported")]
+        texts(&notices),
+        vec![
+            info(&format!(
+                "New board: others join with the code {FACADE_CODE}"
+            )),
+            error("cannot join: no route"),
+            info("Exported 1 page to a.pdf"),
+        ]
     );
-    assert!(texts(&notices, 1.0 + NOTICE_SECONDS).is_empty());
 }
 
 #[test]
-fn only_the_newest_notices_are_shown() {
+fn a_new_export_replaces_the_last_export_notice() {
     let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
-    let posted: Vec<String> = (0..=NOTICE_LIMIT).map(|n| format!("notice {n}")).collect();
-    for text in &posted {
-        notices.post(NoticeKind::Info, text.clone(), 1.0);
-    }
-    let shown: Vec<String> = notices.showing(1.0).map(|n| n.text.clone()).collect();
-    assert_eq!(shown, posted[posted.len() - NOTICE_LIMIT..]);
-}
-
-#[test]
-fn the_next_change_is_when_the_oldest_shown_notice_goes_away() {
-    let mut notices = Notices::for_session(FACADE_CODE, false, 0.0);
-    notices.post(NoticeKind::Error, "failed", 2.0);
-    let next = notices.next_change_in(3.0).unwrap();
-    assert!((next.as_secs_f64() - (NOTICE_SECONDS - 3.0)).abs() < 1e-9);
-    assert_eq!(notices.next_change_in(2.0 + NOTICE_SECONDS), None);
+    notices.dismiss(Topic::Connection);
+    notices.post(Topic::Export, NoticeKind::Info, "Exported 1 page to a.pdf");
+    notices.post(Topic::Export, NoticeKind::Info, "Exported 2 pages to b.pdf");
+    assert_eq!(texts(&notices), vec![info("Exported 2 pages to b.pdf")]);
 }
 
 #[test]
 fn a_join_waiting_for_its_first_peer_wakes_when_it_should_say_still_looking() {
-    let notices = Notices::for_session(FACADE_CODE, true, 0.0);
-    let after_start_notice = NOTICE_SECONDS + 1.0;
+    let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
     assert_eq!(
-        notices.next_change_in(after_start_notice),
-        Some(Duration::from_secs_f64(
-            JOIN_QUIET_SECONDS - after_start_notice
-        ))
+        notices.still_looking_in(5.0),
+        Some(Duration::from_secs_f64(JOIN_QUIET_SECONDS - 5.0))
     );
+    notices.observe(1, None, 6.0);
+    assert_eq!(notices.still_looking_in(6.0), None);
+    let new_board = Notices::for_session(FACADE_CODE, false, 0.0);
+    assert_eq!(new_board.still_looking_in(5.0), None);
 }

@@ -1,8 +1,9 @@
-//! Short messages about the session and the user's actions, shown for a while over the board.
+//! Short messages about the session and the user's actions, shown over the board until the user
+//! dismisses them or they stop being true.
 
 use std::time::Duration;
 
-use crate::config::{JOIN_QUIET_SECONDS, NOTICE_LIMIT, NOTICE_SECONDS};
+use crate::config::JOIN_QUIET_SECONDS;
 
 /// Whether a notice is news or says that something went wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,22 +14,33 @@ pub enum NoticeKind {
     Error,
 }
 
-/// One message and when it was posted.
-#[derive(Clone, Debug, PartialEq)]
+/// What a notice is about; a new notice replaces the one on the same topic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Topic {
+    /// How the session started and which peers are connected.
+    Connection,
+    /// The backend's current problem.
+    Problem,
+    /// The result of the last PDF export.
+    Export,
+}
+
+/// One message on the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
+    /// What it is about.
+    pub topic: Topic,
     /// News or a failure.
     pub kind: NoticeKind,
     /// What the user reads.
     pub text: String,
-    /// When it was posted, in seconds on the window's clock.
-    pub posted_at: f64,
 }
 
 /// The board screen's messages: the ones the screen posts for the user's actions, and the ones
 /// that follow from changes in the session's peer count and problem.
 #[derive(Debug)]
 pub struct Notices {
-    posted: Vec<Notice>,
+    showing: Vec<Notice>,
     peers: usize,
     problem: Option<String>,
     looking_since: Option<f64>,
@@ -40,7 +52,7 @@ impl Notices {
     #[must_use]
     pub fn for_session(code: &str, joining: bool, now: f64) -> Self {
         let mut notices = Self {
-            posted: Vec::new(),
+            showing: Vec::new(),
             peers: 0,
             problem: None,
             looking_since: joining.then_some(now),
@@ -50,12 +62,12 @@ impl Notices {
         } else {
             format!("New board: others join with the code {code}")
         };
-        notices.post(NoticeKind::Info, start, now);
+        notices.post(Topic::Connection, NoticeKind::Info, start);
         notices
     }
 
     /// Posts what changed since the last call: peers that connected or left, all of them lost, a
-    /// new problem, or a join that has found nobody for a while.
+    /// new problem, or a join that has found nobody for a while. A problem that cleared goes away.
     pub fn observe(&mut self, peers: usize, problem: Option<&str>, now: f64) {
         if let Some(text) = peer_change(self.peers, peers) {
             let kind = if peers == 0 {
@@ -63,16 +75,18 @@ impl Notices {
             } else {
                 NoticeKind::Info
             };
-            self.post(kind, text, now);
+            self.post(Topic::Connection, kind, text);
         }
         self.peers = peers;
         if peers > 0 {
             self.looking_since = None;
         }
-        if let Some(problem) = problem
-            && self.problem.as_deref() != Some(problem)
-        {
-            self.post(NoticeKind::Error, problem, now);
+        match problem {
+            Some(problem) if self.problem.as_deref() != Some(problem) => {
+                self.post(Topic::Problem, NoticeKind::Error, problem);
+            }
+            None => self.dismiss(Topic::Problem),
+            Some(_) => {}
         }
         self.problem = problem.map(str::to_owned);
         if self
@@ -81,52 +95,40 @@ impl Notices {
         {
             self.looking_since = None;
             self.post(
+                Topic::Connection,
                 NoticeKind::Info,
                 "Nobody with this code found yet; still looking",
-                now,
             );
         }
     }
 
-    /// Posts `text` as a notice of `kind`.
-    pub fn post(&mut self, kind: NoticeKind, text: impl Into<String>, now: f64) {
-        self.posted.retain(|notice| is_showing(notice, now));
-        self.posted.push(Notice {
+    /// Shows `text` as a notice of `kind` on `topic`, in place of the one already on it.
+    pub fn post(&mut self, topic: Topic, kind: NoticeKind, text: impl Into<String>) {
+        self.dismiss(topic);
+        self.showing.push(Notice {
+            topic,
             kind,
             text: text.into(),
-            posted_at: now,
         });
-        if self.posted.len() > NOTICE_LIMIT {
-            self.posted.drain(..self.posted.len() - NOTICE_LIMIT);
-        }
     }
 
-    /// The notices still on screen at `now`, oldest first.
-    pub fn showing(&self, now: f64) -> impl Iterator<Item = &Notice> {
-        self.posted
-            .iter()
-            .filter(move |notice| is_showing(notice, now))
+    /// Takes the notice on `topic` off the screen; the next notice on it shows again.
+    pub fn dismiss(&mut self, topic: Topic) {
+        self.showing.retain(|notice| notice.topic != topic);
     }
 
-    /// How long until the screen changes without any new event: the oldest notice on screen goes
-    /// away, or a join says it is still looking. `None` when neither is due.
+    /// The notices on screen, oldest first.
+    pub fn showing(&self) -> impl Iterator<Item = &Notice> {
+        self.showing.iter()
+    }
+
+    /// How long until a join that still has no peer says it is still looking; `None` when no
+    /// such notice is due.
     #[must_use]
-    pub fn next_change_in(&self, now: f64) -> Option<Duration> {
-        let expiry = self
-            .showing(now)
-            .next()
-            .map(|notice| notice.posted_at + NOTICE_SECONDS);
-        let still_looking = self.looking_since.map(|since| since + JOIN_QUIET_SECONDS);
-        [expiry, still_looking]
-            .into_iter()
-            .flatten()
-            .reduce(f64::min)
-            .and_then(|at| Duration::try_from_secs_f64((at - now).max(0.0)).ok())
+    pub fn still_looking_in(&self, now: f64) -> Option<Duration> {
+        let at = self.looking_since? + JOIN_QUIET_SECONDS;
+        Duration::try_from_secs_f64((at - now).max(0.0)).ok()
     }
-}
-
-fn is_showing(notice: &Notice, now: f64) -> bool {
-    now - notice.posted_at < NOTICE_SECONDS
 }
 
 /// What a change from `before` to `after` connected peers reads as; `None` when nothing changed.
