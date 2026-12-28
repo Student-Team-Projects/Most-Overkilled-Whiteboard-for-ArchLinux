@@ -1,6 +1,6 @@
 # 0042 — A board file is a picture that opens as a new session
 
-Status: proposed · 2026-12-28 · closes G07 (#7) · amends ADR 0001, 0016, 0027
+Status: accepted · 2026-12-28 · closes G07 (#7) · amends ADR 0001, 0016, 0027
 
 - **Context:** users save a board to disk and open it later. `BoardId` is a hash of the session code
   (ADR 0016), and a session ignores messages for any other board. A board opened under a new code

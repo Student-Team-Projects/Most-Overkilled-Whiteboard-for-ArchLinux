@@ -22,6 +22,14 @@ pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_mil
 /// with its metadata still fits; the exact budget comes with the packet format (T26 #50).
 pub const PIECE_BUDGET_BYTES: usize = 1000;
 
+/// First bytes of every board file.
+pub const BOARD_FILE_MAGIC: [u8; 4] = *b"WBFL";
+/// The one board file version this build reads and writes. Changing the file's layout or the stroke
+/// codec changes it.
+pub const BOARD_FILE_VERSION: u8 = 1;
+/// Permissions of a new file before the user's umask, as for any program's files.
+pub const NEW_FILE_MODE: u32 = 0o666;
+
 /// Groups of characters in a random session code, joined by `-`.
 pub const SESSION_CODE_GROUPS: usize = 3;
 /// Characters in each group of a random session code.

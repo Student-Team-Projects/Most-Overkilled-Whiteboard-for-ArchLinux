@@ -1,0 +1,272 @@
+//! Saving a board to a file and opening the file as a new session.
+
+use std::io::ErrorKind;
+use std::path::Path;
+
+use proptest::prelude::*;
+use wb_backend::EditOutcome;
+use wb_backend::board::local_board::SimpleLocalBoard;
+use wb_backend::config::{BOARD_FILE_VERSION, NET_OUTBOX_LIMIT};
+use wb_backend::files::{BoardFile, BoardFileError};
+use wb_backend::session::{StartChoice, StartError};
+use wb_core::{Aabb, Board, EncodedPoints, Op, WorldPos};
+
+use crate::support::backend::Pair;
+use crate::support::board_file::{Dir, Picture, apply, edits, offline, open, oversize_points};
+use crate::support::config::{
+    BOB, COLOR, DOT_FILE, DOT_POINTS_AT, FILE_VERSION_AT, JUNK_LEN, LARGE_FILE_STROKES, REACH, RED,
+    WIDTH,
+};
+use crate::support::stroke_cache::numbered_stroke;
+
+const ORIGIN: WorldPos = WorldPos::new(0, 0);
+
+/// The error for a file holding `bytes`.
+fn refusal(bytes: &[u8]) -> Option<BoardFileError> {
+    BoardFile::read(&Dir::new().file("board.wb", bytes)).err()
+}
+
+#[test]
+fn a_saved_board_is_the_documented_bytes() {
+    let mut board = offline();
+    assert_eq!(board.add_stroke(&[ORIGIN], RED, WIDTH), EditOutcome::Done);
+    assert_eq!(board.add_page(), EditOutcome::Done);
+    let dir = Dir::new();
+    board.save(&dir.path("board.wb")).unwrap();
+    assert_eq!(std::fs::read(dir.path("board.wb")).unwrap(), DOT_FILE);
+}
+
+#[test]
+fn an_opened_file_shows_its_strokes_and_pages() {
+    let path = Dir::new();
+    let board = open(StartChoice::open_file(&path.file("board.wb", &DOT_FILE)).unwrap());
+    let half = i64::from(WIDTH / 2);
+    let bbox = Aabb::new(WorldPos::new(-half, -half), WorldPos::new(half, half));
+    let points = EncodedPoints(DOT_FILE[DOT_POINTS_AT + 1..].to_vec());
+    assert_eq!(
+        Picture::of(&board),
+        Picture {
+            pages: 2,
+            strokes: vec![(RED, WIDTH, bbox, points)],
+        }
+    );
+}
+
+proptest! {
+    // Each case starts a network thread.
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn a_board_opens_as_it_was_saved(edits in edits()) {
+        let mut saved = offline();
+        apply(&mut saved, &edits);
+        let dir = Dir::new();
+        saved.save(&dir.path("board.wb")).unwrap();
+        let opened = open(StartChoice::open_file(&dir.path("board.wb")).unwrap());
+        prop_assert_eq!(Picture::of(&opened), Picture::of(&saved));
+    }
+}
+
+proptest! {
+    #[test]
+    fn any_bytes_open_or_are_refused(junk in prop::collection::vec(any::<u8>(), 0..JUNK_LEN)) {
+        // Behind a valid header, so the junk reaches the decoder.
+        let bytes = [&DOT_FILE[..=FILE_VERSION_AT], &junk].concat();
+        prop_assert!(matches!(refusal(&bytes), None | Some(BoardFileError::Damaged)));
+    }
+}
+
+#[test]
+fn a_stroke_drawn_on_an_opened_board_is_on_top() {
+    let mut board = open(StartChoice::open_file(&Dir::new().file("a.wb", &DOT_FILE)).unwrap());
+    assert_eq!(board.add_stroke(&[ORIGIN], COLOR, WIDTH), EditOutcome::Done);
+    let colors: Vec<_> = board.board().visible().map(|s| s.color).collect();
+    assert_eq!(colors, [RED, COLOR]);
+}
+
+#[test]
+fn the_eraser_works_on_opened_strokes() {
+    let mut board = open(StartChoice::open_file(&Dir::new().file("a.wb", &DOT_FILE)).unwrap());
+    assert_eq!(board.erase_touched(ORIGIN, REACH), 1);
+    assert_eq!(board.board().visible().count(), 0);
+}
+
+#[test]
+fn opening_a_file_twice_gives_two_sessions() {
+    let dir = Dir::new();
+    let path = dir.file("board.wb", &DOT_FILE);
+    let first = StartChoice::open_file(&path).unwrap();
+    let second = StartChoice::open_file(&path).unwrap();
+    assert_ne!(first.session_code(), second.session_code());
+}
+
+#[test]
+fn a_peer_gets_a_file_larger_than_the_outbox_and_edits_do_not_wait() {
+    let strokes = usize::try_from(LARGE_FILE_STROKES).unwrap();
+    assert!(strokes > NET_OUTBOX_LIMIT);
+    let mut saved = offline();
+    for i in 0..LARGE_FILE_STROKES {
+        let stroke = saved.add_stroke(&[WorldPos::new(i, 0)], RED, WIDTH);
+        assert_eq!(stroke, EditOutcome::Done);
+    }
+    assert_eq!(saved.add_page(), EditOutcome::Done);
+    let dir = Dir::new();
+    saved.save(&dir.path("board.wb")).unwrap();
+    let choice = StartChoice::open_file(&dir.path("board.wb")).unwrap();
+    let mut opened = open(choice.clone());
+    opened.poll();
+    assert!(!opened.status().edits_paused);
+
+    let mut pair = Pair::joined_to(choice);
+    pair.until(|pair| {
+        pair.bob.board().visible().count() == strokes && pair.bob.board().page_count() == 2
+    });
+    assert_eq!(Picture::of(&pair.bob), Picture::of(&saved));
+}
+
+#[test]
+fn a_file_of_another_kind_or_version_is_told_apart_from_a_damaged_one() {
+    assert_eq!(refusal(b""), Some(BoardFileError::NotABoardFile));
+    assert_eq!(refusal(b"%PDF-1.7"), Some(BoardFileError::NotABoardFile));
+    let mut newer = DOT_FILE;
+    newer[FILE_VERSION_AT] = BOARD_FILE_VERSION + 1;
+    assert_eq!(
+        refusal(&newer),
+        Some(BoardFileError::UnknownVersion {
+            got: BOARD_FILE_VERSION + 1,
+            expected: BOARD_FILE_VERSION,
+        })
+    );
+}
+
+#[test]
+fn a_file_cut_anywhere_or_with_bytes_added_is_damaged() {
+    for len in FILE_VERSION_AT..DOT_FILE.len() {
+        assert_eq!(
+            refusal(&DOT_FILE[..len]),
+            Some(BoardFileError::Damaged),
+            "{len} bytes"
+        );
+    }
+    let longer = [&DOT_FILE[..], &[0]].concat();
+    assert_eq!(refusal(&longer), Some(BoardFileError::Damaged));
+}
+
+#[test]
+fn a_file_with_a_stroke_that_does_not_decode_is_damaged() {
+    // One byte of points instead of five.
+    let bytes = [&DOT_FILE[..DOT_POINTS_AT], &[1, 0]].concat();
+    assert_eq!(refusal(&bytes), Some(BoardFileError::Damaged));
+}
+
+#[test]
+fn a_file_with_a_stroke_too_big_to_send_is_damaged() {
+    let points = oversize_points().0;
+    // The length as a two-byte varint.
+    let len = [
+        u8::try_from(points.len() % 128).unwrap() | 128,
+        u8::try_from(points.len() / 128).unwrap(),
+    ];
+    let bytes = [&DOT_FILE[..DOT_POINTS_AT], &len, &points].concat();
+    assert_eq!(refusal(&bytes), Some(BoardFileError::Damaged));
+}
+
+#[test]
+fn a_missing_file_is_reported_by_the_start_choice() {
+    assert_eq!(
+        StartChoice::open_file(&Dir::new().path("missing.wb")),
+        Err(StartError::File(BoardFileError::Read(ErrorKind::NotFound)))
+    );
+}
+
+#[test]
+fn strokes_a_file_could_not_open_with_are_left_out() {
+    let mut board = SimpleLocalBoard::new(BOB);
+    board.add_stroke(&[ORIGIN], RED, WIDTH).unwrap();
+    let bbox = Aabb::new(ORIGIN, ORIGIN);
+    board.apply_remote(Op::Add(numbered_stroke(1, EncodedPoints(vec![0]), bbox)));
+    board.apply_remote(Op::Add(numbered_stroke(2, oversize_points(), bbox)));
+    assert_eq!(board.board().visible().count(), 3);
+    let dir = Dir::new();
+    BoardFile::write(board.board(), &dir.path("board.wb")).unwrap();
+    let file = BoardFile::read(&dir.path("board.wb")).unwrap();
+    assert_eq!(
+        file.strokes.iter().map(|s| s.color).collect::<Vec<_>>(),
+        [RED]
+    );
+}
+
+#[test]
+fn saving_replaces_the_file_and_leaves_nothing_else_behind() {
+    let dir = Dir::new();
+    let path = dir.file("board.wb", b"an older and longer file than the new one");
+    offline().save(&path).unwrap();
+    assert_eq!(BoardFile::read(&path).unwrap().strokes, []);
+    assert_eq!(dir.file_count(), 1);
+}
+
+#[test]
+fn saving_over_a_private_file_keeps_it_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let dir = Dir::new();
+    let private = dir.file("private.wb", b"");
+    std::fs::set_permissions(&private, PermissionsExt::from_mode(0o600)).unwrap();
+    offline().save(&private).unwrap();
+    assert_eq!(mode(&private), 0o600);
+
+    // A new file gets the mode any program's new file gets.
+    let usual = dir.file("usual", b"");
+    offline().save(&dir.path("new.wb")).unwrap();
+    assert_eq!(mode(&dir.path("new.wb")), mode(&usual));
+}
+
+#[test]
+fn a_failed_save_reports_it_leaves_no_file_and_keeps_changes_unsaved() {
+    let dir = Dir::new();
+    // The last step, putting the file in place, fails: a directory is in the way.
+    let taken = dir.path("board.wb");
+    std::fs::create_dir(&taken).unwrap();
+    let mut board = offline();
+    assert_eq!(board.add_page(), EditOutcome::Done);
+    assert!(board.save(&taken).is_err());
+    assert!(board.has_unsaved_changes());
+    assert!(taken.is_dir());
+    assert_eq!(dir.file_count(), 1);
+    assert_eq!(
+        board
+            .save(&dir.path("missing/board.wb"))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn changes_are_unsaved_until_a_save() {
+    let dir = Dir::new();
+    let mut board = offline();
+    assert!(!board.has_unsaved_changes(), "a new board");
+    let edits: [fn(&mut wb_backend::Backend); 3] = [
+        |board| assert_eq!(board.add_stroke(&[ORIGIN], RED, WIDTH), EditOutcome::Done),
+        |board| assert_eq!(board.add_page(), EditOutcome::Done),
+        |board| assert_eq!(board.erase_touched(ORIGIN, REACH), 1),
+    ];
+    for edit in edits {
+        edit(&mut board);
+        assert!(board.has_unsaved_changes());
+        board.save(&dir.path("board.wb")).unwrap();
+        assert!(!board.has_unsaved_changes());
+    }
+    let opened = open(StartChoice::open_file(&dir.file("dot.wb", &DOT_FILE)).unwrap());
+    assert!(!opened.has_unsaved_changes(), "an opened file");
+}
+
+#[test]
+fn changes_from_peers_are_unsaved_too() {
+    let mut pair = Pair::joined();
+    assert!(!pair.bob.has_unsaved_changes());
+    assert_eq!(pair.alice.add_page(), EditOutcome::Done);
+    pair.until(|pair| pair.bob.board().page_count() == 2);
+    assert!(pair.bob.has_unsaved_changes());
+}

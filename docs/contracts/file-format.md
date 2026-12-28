@@ -1,6 +1,6 @@
 # Contract: board file
 
-Status: proposed · 2026-12-28 · What a saved board contains and what opening it does (ADR 0042).
+Status: accepted · 2026-12-28 · What a saved board contains and what opening it does (ADR 0042).
 Format → `README.md` here.
 
 ## Operations

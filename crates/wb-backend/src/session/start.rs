@@ -2,6 +2,8 @@
 
 use super::{JoinCommand, JoinError, SessionCode, SessionCodeError};
 use crate::config::{SESSION_CODE_ALPHABET, SESSION_CODE_GROUP_LEN, SESSION_CODE_GROUPS};
+use crate::files::{BoardFile, BoardFileError};
+use std::path::Path;
 use thiserror::Error;
 
 /// How the user wants to start.
@@ -11,6 +13,13 @@ pub enum StartChoice {
     NewBoard(SessionCode),
     /// Join the board with this code, at an address if one was given.
     Join(JoinCommand),
+    /// A new board that starts with the picture from a file.
+    OpenFile {
+        /// Code others join the new board with.
+        code: SessionCode,
+        /// The picture.
+        file: BoardFile,
+    },
 }
 
 impl StartChoice {
@@ -18,7 +27,7 @@ impl StartChoice {
     #[must_use]
     pub fn session_code(&self) -> &SessionCode {
         match self {
-            Self::NewBoard(code) => code,
+            Self::NewBoard(code) | Self::OpenFile { code, .. } => code,
             Self::Join(command) => command.session_code(),
         }
     }
@@ -36,6 +45,9 @@ pub enum StartError {
     /// The join code or address is invalid.
     #[error("{0}")]
     Join(JoinError),
+    /// The board file cannot be opened.
+    #[error("{0}")]
+    File(BoardFileError),
 }
 
 impl StartChoice {
@@ -62,6 +74,17 @@ impl StartChoice {
         JoinCommand::parse(&format!("join {code} {}", address.trim()))
             .map(Self::Join)
             .map_err(StartError::Join)
+    }
+
+    /// Reads the board file at `path` and chooses a new board with its picture and a random code.
+    ///
+    /// # Errors
+    /// Returns `StartError::File` when the file cannot be read or is not a whole board file of
+    /// this version, and `StartError::NoRandomCode` as `random_code` does.
+    pub fn open_file(path: &Path) -> Result<Self, StartError> {
+        let file = BoardFile::read(path).map_err(StartError::File)?;
+        let code = SessionCode::new(Self::random_code()?).map_err(StartError::Code)?;
+        Ok(Self::OpenFile { code, file })
     }
 
     /// Offers a random session code in dash-separated groups from the configured alphabet.

@@ -2,12 +2,14 @@
 
 use std::{
     hash::{BuildHasher, RandomState},
+    io,
     net::SocketAddr,
+    path::Path,
     time::Duration,
 };
 
 use thiserror::Error;
-use wb_core::{Aabb, CodecError, PeerId, Rgba, TombstoneBoard, WorldPos};
+use wb_core::{Aabb, Board, CodecError, PeerId, Rgba, TombstoneBoard, WorldPos};
 use wb_net::lan;
 
 use crate::{
@@ -16,8 +18,9 @@ use crate::{
         local_board::{SimpleLocalBoard, StrokeAdmission},
     },
     config::{NET_LISTEN_ADDRESS, NET_OUTBOX_LIMIT, NET_TICK_INTERVAL},
+    files::BoardFile,
     session::{
-        JoinCommand, NetConfig, SessionCode, StartChoice,
+        JoinCommand, JoinError, NetConfig, SessionCode, StartChoice,
         net_thread::{Dht, NetCommand, NetEvent, NetThread},
     },
 };
@@ -77,6 +80,8 @@ pub struct Backend {
     problem: Option<String>,
     frame_room: usize,
     unpublished_ops: usize,
+    /// Hash of the board when it was last the same as its file, or empty.
+    saved_hash: u128,
 }
 
 impl Backend {
@@ -106,14 +111,13 @@ impl Backend {
     {
         let code = choice.session_code().clone();
         let board_id = code.board_id();
-        match NetThread::start_for_board(board_id, listen, dht, wake) {
+        let (join, file) = match choice {
+            StartChoice::Join(join) => (Ok(join), None),
+            StartChoice::NewBoard(code) => (join_own_board(&code), None),
+            StartChoice::OpenFile { code, file } => (join_own_board(&code), Some(file)),
+        };
+        let mut backend = match NetThread::start_for_board(board_id, listen, dht, wake) {
             Ok(mut net) => {
-                let join = match choice {
-                    StartChoice::Join(join) => Ok(join),
-                    StartChoice::NewBoard(code) => {
-                        JoinCommand::parse(&format!("join {}", code.as_str()))
-                    }
-                };
                 let problem = match join {
                     Ok(join) => {
                         net.send(NetCommand::Join(join));
@@ -128,7 +132,20 @@ impl Backend {
                 backend.problem = Some(error.to_string());
                 backend
             }
+        };
+        if let Some(file) = file {
+            backend.add_file(file);
         }
+        backend
+    }
+
+    fn add_file(&mut self, file: BoardFile) {
+        self.board.add_file(file);
+        let ops = self.board.take_local_ops();
+        if let Some(net) = &mut self.net {
+            net.send(NetCommand::PublishAll(ops));
+        }
+        self.saved_hash = self.board().state_hash();
     }
 
     /// Creates a board that accepts local edits without sending operations to a network.
@@ -144,6 +161,7 @@ impl Backend {
             problem: None,
             frame_room: usize::MAX,
             unpublished_ops: 0,
+            saved_hash: TombstoneBoard::new().state_hash(),
         }
     }
 
@@ -159,6 +177,7 @@ impl Backend {
             problem,
             frame_room,
             unpublished_ops: 0,
+            saved_hash: TombstoneBoard::new().state_hash(),
         }
     }
 
@@ -285,12 +304,35 @@ impl Backend {
         self.listening
     }
 
+    /// Writes the visible picture to a board file at `path`, replacing any file there. Blocks
+    /// until it is on disk.
+    ///
+    /// # Errors
+    /// The I/O error; a file already at `path` is then unchanged.
+    pub fn save(&mut self, path: &Path) -> io::Result<()> {
+        BoardFile::write(self.board(), path)?;
+        self.saved_hash = self.board().state_hash();
+        Ok(())
+    }
+
+    /// Whether this peer or another changed the board since it was started, opened from a file or
+    /// last saved.
+    #[must_use]
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.board().state_hash() != self.saved_hash
+    }
+
     fn debit(&mut self, count: usize) {
         if self.net.is_some() {
             self.frame_room = self.frame_room.saturating_sub(count);
             self.unpublished_ops = self.unpublished_ops.saturating_add(count);
         }
     }
+}
+
+/// The join that makes a board of one's own findable by its code.
+fn join_own_board(code: &SessionCode) -> Result<JoinCommand, JoinError> {
+    JoinCommand::parse(&format!("join {}", code.as_str()))
 }
 
 fn random_peer_id() -> PeerId {

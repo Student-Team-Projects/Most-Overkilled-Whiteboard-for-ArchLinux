@@ -1,6 +1,7 @@
 //! Every `wb-backend` test, in one binary; this file only lists the modules.
 
 mod backend;
+mod board_file;
 mod board_sync;
 mod bootstrap;
 mod conformance;
