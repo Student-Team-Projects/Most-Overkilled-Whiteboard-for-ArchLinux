@@ -1,13 +1,14 @@
 //! The local board built from every layer-0 part: tombstones, a linear index, `Raw`, and decode-all.
 
 use wb_core::{
-    Aabb, Board, CodecError, LinearIndex, Op, PeerId, Raw, Rgba, SpatialIndex, StrokeCodec,
-    StrokeId, TombstoneBoard, WorldPos,
+    Aabb, Board, CodecError, EncodedPoints, LinearIndex, Op, PeerId, Raw, Rgba, SpatialIndex,
+    StrokeCodec, StrokeId, TombstoneBoard, WorldPos,
 };
 
 use super::eraser_utils::stroke_is_within_eraser_reach;
 use super::stroke_cache::DecodeAll;
 use crate::config::PIECE_BUDGET_BYTES;
+use crate::files::BoardFile;
 
 /// Whether a stroke went onto the board within the ops it was allowed to make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,21 +120,37 @@ impl SimpleLocalBoard {
             return Ok(StrokeAdmission::NoRoom { needed });
         }
         for (piece, bbox) in pieces.into_iter().zip(bounds) {
-            let stamp = self.board.stamp(self.me);
-            let op = Op::add(stamp, color, width, piece, bbox);
-            self.local_ops.push(op.clone());
-            self.board.apply(op);
-            self.index.insert(stamp.id, bbox);
-            self.include_changed(bbox);
+            self.add_piece(piece, bbox, color, width);
         }
         Ok(StrokeAdmission::Added(needed))
+    }
+
+    /// Adds one encoded piece on top as a new stroke.
+    fn add_piece(&mut self, piece: EncodedPoints, bbox: Aabb, color: Rgba, width: u32) {
+        let stamp = self.board.stamp(self.me);
+        let op = Op::add(stamp, color, width, piece, bbox);
+        self.local_ops.push(op.clone());
+        self.board.apply(op);
+        self.index.insert(stamp.id, bbox);
+        self.include_changed(bbox);
+    }
+
+    /// Adds the picture from `file` as new local ops, its strokes in order on top.
+    pub fn add_file(&mut self, file: BoardFile) {
+        for stroke in file.strokes {
+            self.add_piece(stroke.points, stroke.bbox, stroke.color, stroke.width);
+        }
+        self.grow_to(file.pages);
     }
 
     /// Appends a page below the last one with an `AddPage` op asking for one page more than the
     /// board has, so it syncs like a stroke (ADR 0027). Stays at `u32::MAX` pages.
     pub fn add_page(&mut self) {
+        self.grow_to(self.board.page_count().saturating_add(1));
+    }
+
+    fn grow_to(&mut self, count: u32) {
         let stamp = self.board.stamp(self.me);
-        let count = self.board.page_count().saturating_add(1);
         let op = Op::add_page(stamp, count);
         self.local_ops.push(op.clone());
         self.board.apply(op);
