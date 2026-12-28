@@ -1,6 +1,6 @@
 # 0042 — A board file is a picture that opens as a new session
 
-Status: accepted · 2026-12-28 · closes G07 (#7) · amends ADR 0001, 0016, 0027
+Status: accepted · 2026-12-28 · closes G07 (#7) · amends ADR 0001, 0016, 0027, 0033, 0039
 
 - **Context:** users save a board to disk and open it later. `BoardId` is a hash of the session code
   (ADR 0016), and a session ignores messages for any other board. A board opened under a new code
@@ -20,6 +20,12 @@ Status: accepted · 2026-12-28 · closes G07 (#7) · amends ADR 0001, 0016, 0027
     cancel.
 - **Decision — versions:** the file has its own version byte, separate from the wire version. The app
   reads only the current version; whoever changes the format decides whether to migrate old files.
+- **Decision — limits (T43 review):** a file is at most 16 MiB and 1000 pages. Open refuses more,
+  reading at most one byte past the size limit; Save leaves out pages and strokes past the page limit
+  and reports a picture that is too large.
+- **Decision — runtime (T43 review):** saving blocks the caller until the file is written (ADR 0039
+  listed only opening and dropping as blocking). The ops of an opened file go to the network thread as
+  one command at open, outside the per-frame edit limit of ADR 0033, so they do not hold up drawing.
 - **Why:** old ops can never arrive in the new session, so tombstones and ids would be dead weight.
   Without the code, sharing a file does not share access to a live session.
 - **Rejected:**

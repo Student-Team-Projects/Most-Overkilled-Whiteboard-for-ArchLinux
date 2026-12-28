@@ -7,25 +7,23 @@ use std::path::Path;
 use proptest::prelude::*;
 use wb_backend::EditOutcome;
 use wb_backend::board::local_board::SimpleLocalBoard;
-use wb_backend::config::{BOARD_FILE_VERSION, NET_OUTBOX_LIMIT, PIECE_BUDGET_BYTES};
+use wb_backend::config::{
+    BOARD_FILE_MAX_BYTES, BOARD_FILE_MAX_PAGES, BOARD_FILE_VERSION, NET_OUTBOX_LIMIT,
+    PIECE_BUDGET_BYTES,
+};
 use wb_backend::files::{BoardFile, BoardFileError};
 use wb_backend::session::{StartChoice, StartError};
-use wb_core::{Aabb, Board, EncodedPoints, Op, WorldPos};
+use wb_core::{Aabb, Board, EncodedPoints, Op, Page, Raw, StrokeCodec, WorldPos};
 
 use crate::support::backend::{LongStroke, Pair};
-use crate::support::board_file::{Dir, Picture, apply, edits, offline, open, oversize_points};
+use crate::support::board_file::{
+    Dir, Picture, apply, edits, file_with, offline, open, oversize_points, refusal,
+};
 use crate::support::config::{
     BOB, COLOR, DOT_FILE, DOT_POINTS_AT, FILE_VERSION_AT, JUNK_LEN, LARGE_FILE_STROKES,
-    LONG_STROKE_POINTS, REACH, RED, WIDTH,
+    LONG_STROKE_POINTS, ORIGIN, REACH, RED, WIDTH,
 };
 use crate::support::stroke_cache::numbered_stroke;
-
-const ORIGIN: WorldPos = WorldPos::new(0, 0);
-
-/// The error for a file holding `bytes`.
-fn refusal(bytes: &[u8]) -> Option<BoardFileError> {
-    BoardFile::read(&Dir::new().file("board.wb", bytes)).err()
-}
 
 #[test]
 fn a_saved_board_is_the_documented_bytes() {
@@ -69,6 +67,14 @@ proptest! {
 }
 
 proptest! {
+    #[test]
+    fn a_file_with_one_byte_changed_opens_or_is_refused(at in 0..DOT_FILE.len(), byte: u8) {
+        let mut bytes = DOT_FILE;
+        bytes[at] = byte;
+        // Returning at all is the check: no panic.
+        let _ = refusal(&bytes);
+    }
+
     #[test]
     fn any_bytes_open_or_are_refused(junk in prop::collection::vec(any::<u8>(), 0..JUNK_LEN)) {
         // Behind a valid header, so the junk reaches the decoder.
@@ -193,6 +199,89 @@ fn a_long_stroke_with_pieces_of_exactly_the_limit_is_kept_whole() {
 }
 
 #[test]
+fn a_file_over_the_size_limit_is_refused_before_it_is_read_whole() {
+    let dir = Dir::new();
+    let path = dir.file("board.wb", &DOT_FILE[..=FILE_VERSION_AT]);
+    let resize = |len: usize| {
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(u64::try_from(len).unwrap()).unwrap();
+    };
+    resize(BOARD_FILE_MAX_BYTES + 1);
+    assert_eq!(BoardFile::read(&path), Err(BoardFileError::TooLarge));
+    // At the limit the zeros are read: no pages, no strokes, then bytes left over.
+    resize(BOARD_FILE_MAX_BYTES);
+    assert_eq!(BoardFile::read(&path), Err(BoardFileError::Damaged));
+    // A big file of another kind is told by how it starts.
+    let video = dir.file("video.mp4", b"....ftyp");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&video)
+        .unwrap()
+        .set_len(u64::try_from(BOARD_FILE_MAX_BYTES).unwrap() * 4)
+        .unwrap();
+    assert_eq!(BoardFile::read(&video), Err(BoardFileError::NotABoardFile));
+}
+
+#[test]
+fn a_file_with_more_pages_than_the_limit_is_damaged() {
+    let at_limit = file_with(BOARD_FILE_MAX_PAGES, &[]);
+    assert_eq!(refusal(&at_limit), None);
+    let over = file_with(BOARD_FILE_MAX_PAGES + 1, &[]);
+    assert_eq!(refusal(&over), Some(BoardFileError::Damaged));
+}
+
+#[test]
+fn a_file_with_a_stroke_below_the_last_page_is_damaged() {
+    // The first row past the last page a file may hold, gap included.
+    let past = Page(BOARD_FILE_MAX_PAGES).bounds().min.y;
+    let reach = i64::from(WIDTH / 2);
+    let lowest = file_with(1, &[WorldPos::new(0, past - 1 - reach)]);
+    assert_eq!(refusal(&lowest), None);
+    let below = file_with(1, &[WorldPos::new(0, past - reach)]);
+    assert_eq!(refusal(&below), Some(BoardFileError::Damaged));
+}
+
+#[test]
+fn a_board_past_the_page_limit_saves_the_pages_and_strokes_that_fit() {
+    let mut board = offline();
+    assert_eq!(board.add_stroke(&[ORIGIN], RED, WIDTH), EditOutcome::Done);
+    let past = WorldPos::new(0, Page(BOARD_FILE_MAX_PAGES).bounds().min.y);
+    assert_eq!(board.add_stroke(&[past], COLOR, WIDTH), EditOutcome::Done);
+    assert_eq!(board.board().page_count(), BOARD_FILE_MAX_PAGES + 1);
+    let dir = Dir::new();
+    board.save(&dir.path("board.wb")).unwrap();
+    let file = BoardFile::read(&dir.path("board.wb")).unwrap();
+    assert_eq!(file.pages, BOARD_FILE_MAX_PAGES);
+    assert_eq!(
+        file.strokes.iter().map(|s| s.color).collect::<Vec<_>>(),
+        [RED]
+    );
+}
+
+#[test]
+fn a_board_too_big_for_a_file_is_not_saved_over_the_old_one() {
+    // Strokes from a peer, each as big as fits one op: cheaper than drawing them.
+    let piece = Raw
+        .encode(
+            &LongStroke::new(LONG_STROKE_POINTS).points,
+            PIECE_BUDGET_BYTES,
+        )
+        .unwrap()
+        .remove(0);
+    let mut board = SimpleLocalBoard::new(BOB);
+    for seq in 0..=u64::try_from(BOARD_FILE_MAX_BYTES / piece.0.len()).unwrap() {
+        let bbox = Aabb::new(ORIGIN, ORIGIN);
+        board.apply_remote(Op::Add(numbered_stroke(seq, piece.clone(), bbox)));
+    }
+    let dir = Dir::new();
+    let path = dir.file("board.wb", &DOT_FILE);
+    let error = BoardFile::write(board.board(), &path).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::FileTooLarge);
+    assert_eq!(std::fs::read(&path).unwrap(), DOT_FILE);
+    assert_eq!(dir.file_count(), 1);
+}
+
+#[test]
 fn a_missing_file_is_reported_by_the_start_choice() {
     assert_eq!(
         StartChoice::open_file(&Dir::new().path("missing.wb")),
@@ -239,6 +328,33 @@ fn saving_through_a_symlink_replaces_the_file_it_points_to() {
     offline().save(&link).unwrap();
     assert!(link.is_symlink());
     assert_eq!(BoardFile::read(&target).unwrap().strokes, []);
+}
+
+#[test]
+fn saving_through_a_symlink_to_nothing_fails_and_keeps_the_link() {
+    let dir = Dir::new();
+    let link = dir.path("link.wb");
+    std::os::unix::fs::symlink(dir.path("missing.wb"), &link).unwrap();
+    let error = offline().save(&link).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+    assert!(link.is_symlink());
+    assert_eq!(dir.file_count(), 1);
+}
+
+#[test]
+fn a_save_that_cannot_start_keeps_the_old_file_and_the_unsaved_changes() {
+    let dir = Dir::new();
+    let path = dir.file("board.wb", &DOT_FILE);
+    let mut board = offline();
+    assert_eq!(board.add_page(), EditOutcome::Done);
+    // Nothing can be created next to the old file.
+    dir.set_mode(0o555);
+    let saved = board.save(&path);
+    dir.set_mode(0o755);
+    assert_eq!(saved.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    assert_eq!(std::fs::read(&path).unwrap(), DOT_FILE);
+    assert_eq!(dir.file_count(), 1);
+    assert!(board.has_unsaved_changes());
 }
 
 #[test]

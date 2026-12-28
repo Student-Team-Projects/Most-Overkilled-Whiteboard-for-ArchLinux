@@ -102,6 +102,8 @@ pub const DOT_FILE: [u8; 18] = [
     16,  // width
     5, 0, 0, 1, 0, 0, // five bytes of points: the origin, then one offset
 ];
+/// The point test dots are drawn at.
+pub const ORIGIN: wb_core::WorldPos = wb_core::WorldPos::new(0, 0);
 /// Where the version byte is in a board file.
 pub const FILE_VERSION_AT: usize = 4;
 /// Where the length of the points is in `DOT_FILE`.

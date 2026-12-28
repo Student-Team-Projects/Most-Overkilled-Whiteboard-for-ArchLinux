@@ -3,17 +3,22 @@
 // Invalid fixtures and an unavailable disk must fail the test immediately.
 #![allow(clippy::unwrap_used)]
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use proptest::prelude::*;
 use tempfile::TempDir;
 use wb_backend::config::PIECE_BUDGET_BYTES;
+use wb_backend::files::{BoardFile, BoardFileError};
 use wb_backend::session::net_thread::Dht;
 use wb_backend::session::{SessionCode, StartChoice};
 use wb_backend::{Backend, EditOutcome};
 use wb_core::{Aabb, Board, EncodedPoints, Raw, Rgba, StrokeCodec, WorldPos};
 
-use super::config::{AUTHOR, MAX_POINTS, MAX_STEPS, NET_LISTEN, REACH, SPAN, SYNC_CODE};
+use super::config::{
+    AUTHOR, DOT_FILE, FILE_VERSION_AT, MAX_POINTS, MAX_STEPS, NET_LISTEN, REACH, RED, SPAN,
+    SYNC_CODE, WIDTH,
+};
 
 /// A directory of its own for one test's files, removed at the end.
 pub struct Dir(TempDir);
@@ -34,9 +39,35 @@ impl Dir {
         path
     }
 
+    /// Sets the permissions of the directory itself.
+    pub fn set_mode(&self, mode: u32) {
+        std::fs::set_permissions(self.0.path(), PermissionsExt::from_mode(mode)).unwrap();
+    }
+
     pub fn file_count(&self) -> usize {
         std::fs::read_dir(self.0.path()).unwrap().count()
     }
+}
+
+/// The error for a file holding `bytes`.
+pub fn refusal(bytes: &[u8]) -> Option<BoardFileError> {
+    BoardFile::read(&Dir::new().file("board.wb", bytes)).err()
+}
+
+/// The bytes of a board file with `pages` pages and one `RED` dot, `WIDTH` wide, at each of `dots`.
+pub fn file_with(pages: u32, dots: &[WorldPos]) -> Vec<u8> {
+    let strokes: Vec<_> = dots
+        .iter()
+        .map(|&dot| {
+            (
+                RED,
+                WIDTH,
+                Raw.encode(&[dot], usize::MAX).unwrap().remove(0),
+            )
+        })
+        .collect();
+    let header = DOT_FILE[..=FILE_VERSION_AT].to_vec();
+    postcard::to_extend(&(pages, strokes), header).unwrap()
 }
 
 /// An empty board without a network.

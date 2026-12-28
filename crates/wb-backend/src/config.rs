@@ -27,6 +27,11 @@ pub const BOARD_FILE_MAGIC: [u8; 4] = *b"WBFL";
 /// The one board file version this build reads and writes. Changing the file's layout or the stroke
 /// codec changes it.
 pub const BOARD_FILE_VERSION: u8 = 1;
+/// Largest board file this build writes or opens. A stroke takes at least nine bytes of file, so
+/// this also bounds the memory an opened file needs.
+pub const BOARD_FILE_MAX_BYTES: usize = 16 * 1024 * 1024;
+/// Most pages a board file holds: far more than anyone draws, few enough to lay out every frame.
+pub const BOARD_FILE_MAX_PAGES: u32 = 1_000;
 /// Permissions of a new file before the user's umask, as for any program's files.
 pub const NEW_FILE_MODE: u32 = 0o666;
 
