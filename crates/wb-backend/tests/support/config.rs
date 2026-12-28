@@ -90,3 +90,21 @@ pub const DHT_OTHER_CODE: &str = "test-dht-other";
 
 /// Time to observe the absence of an unpublished operation on a joined peer.
 pub const FACADE_UNPUBLISHED_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Seed of the simulation tests.
+pub const SIM_SEED: u64 = 7;
+/// A different seed, for a different run.
+pub const SIM_OTHER_SEED: u64 = 8;
+/// Peers in a simulation test: enough for forwarding and a two-against-one partition.
+pub const SIM_PEERS: usize = 3;
+/// Random edits one simulation test makes: enough for draws, erases and page adds.
+pub const SIM_EDITS: usize = 300;
+/// Chance of loss high enough that some op misses a peer despite forwarding.
+pub const SIM_LOSS: f64 = 0.3;
+/// Duplicates and delays that reorder messages without losing any.
+pub const SIM_SHUFFLE: wb_net::Chaos = wb_net::Chaos {
+    loss: 0.0,
+    duplicate: 0.5,
+    latency: 5,
+    jitter: 100,
+};

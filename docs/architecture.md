@@ -57,8 +57,8 @@ resends its whole log through 6–7 (ADR 0035).
 | Crate | Contents | Direct dependencies of ours |
 |---|---|---|
 | `wb-core` | shared geometry, board state, ops, pages, codec and spatial index | none |
-| `wb-net` | wire format, `Link`, libp2p adapter, discovery and injected `Time` | core |
-| `wb-backend` | board editing, index and shared point cache; session start, net thread, queues and `BoardSync`; files module for save/load and PDF; `wb-sim` entry | core, net |
+| `wb-net` | wire format, `Link`, libp2p adapter, `Sim` link, discovery and injected `Time` | core |
+| `wb-backend` | board editing, index and shared point cache; session start, net thread, queues and `BoardSync`; files module for save/load and PDF; simulation and `wb-sim` | core, net |
 | `wb-frontend` | window, tools, camera, renderer and views | core, backend |
 | `wb-app` | `wb` launcher and `--logs` setup | frontend |
 
@@ -100,10 +100,13 @@ to 256 operations beyond the command channel (ADR 0033). Accepted local operatio
 `publish`, then wait in the outbox until the thread accepts them. The full sync log is not bounded
 by the outbox limit. Network events invoke a wake callback; the frontend supplies egui repaint.
 
-The net driver supplies injected `Time` to network maintenance. A deterministic `Sim` link and
-simulation driver are planned, but are not implemented. `wb-sim` is currently an empty binary entry
-in the backend. The real adapter is integrated in the ADR 0017 devnet for direct, manual, and LAN
-paths (ADR 0037).
+The net driver supplies injected `Time` to network maintenance. `Sim` in `wb-net` is an in-memory
+link with seeded loss, duplication, reordering, partitions and peer up/down events. The backend's
+simulation runs several peers, each with its own board and `BoardSync`, over `Sim` links on one
+thread with one clock; the same seed repeats the run. `wb-sim` runs random edits under faults,
+reports the ops each peer misses, then reconnects without faults and checks that the boards are
+equal. The real adapter is integrated in the ADR 0017 devnet for direct, manual, and LAN paths
+(ADR 0037).
 
 ## Seams and concrete components
 
@@ -114,7 +117,7 @@ paths (ADR 0037).
 | StrokeCache (concrete) | `DecodeAll`: unpack once on arrival, keep all | `ChunkWorkingSet`: resident chunks + margin, byte budget |
 | Camera (concrete) | `AffineCamera`: affine matrix (pan + zoom) | extract trait when another camera exists (ADR 0038) |
 | `StrokeCodec` | origin + plain `i32` offsets via postcard | point reduction → delta → bit packing |
-| `Link` | libp2p adapter | `Sim` (seeded loss/duplication/reordering/partitions), planned |
+| `Link` | libp2p adapter | `Sim` (seeded loss/duplication/reordering/partitions), for simulation |
 | `Discovery` | Kademlia rendezvous; manual join | LAN / virtual network |
 | Broadcast (part of `BoardSync`) | send to connected session peers | gossip (fanout k) |
 | `BoardSync` (concrete protocol owner) | best-effort broadcast; full op log on join and reconnect | — |

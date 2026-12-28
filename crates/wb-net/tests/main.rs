@@ -8,4 +8,5 @@ mod link;
 mod reject_log;
 mod rendezvous;
 mod rendezvous_network;
+mod sim;
 mod support;
