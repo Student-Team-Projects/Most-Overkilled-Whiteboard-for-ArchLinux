@@ -1,0 +1,37 @@
+# Builds the package from this checkout: run `makepkg -si` in this directory.
+pkgname=overkilled-whiteboard
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Peer-to-peer whiteboard: draw together with peers on a shared board"
+arch=(x86_64)
+url="https://github.com/Student-Team-Projects/Most-Overkilled-Whiteboard-for-ArchLinux"
+license=(MIT)
+depends=(gcc-libs glibc libglvnd libxkbcommon libxkbcommon-x11 wayland libx11 libxcb libxcursor libxi)
+optdepends=('vulkan-icd-loader: draw through Vulkan instead of OpenGL')
+makedepends=(cargo)
+options=(!lto)
+
+_repo="$(realpath "$startdir/../..")"
+
+prepare() {
+  cd "$_repo"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_repo"
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --frozen --release -p wb-app --bin wb
+}
+
+check() {
+  cd "$_repo"
+  CARGO_TARGET_DIR="$srcdir/target" cargo test --frozen --workspace
+}
+
+package() {
+  cd "$_repo"
+  install -Dm755 "$srcdir/target/release/wb" "$pkgdir/usr/bin/wb"
+  install -Dm644 packaging/$pkgname.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 packaging/$pkgname.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

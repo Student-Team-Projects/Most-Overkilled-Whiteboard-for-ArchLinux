@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Most Overkilled Whiteboard
+GenericName=Whiteboard
+Comment=Draw together with peers on a shared whiteboard
+Exec=wb
+Icon=overkilled-whiteboard
+Terminal=false
+Categories=Graphics;
+StartupWMClass=overkilled-whiteboard
