@@ -49,23 +49,6 @@ fn rgb(Rgba([r, g, b, _]): Rgba) -> Vec<f32> {
 }
 
 #[test]
-fn drawn_pages_are_those_a_visible_stroke_touches() {
-    let mut backend = with_pages(4);
-    draw_on(&mut backend, Page(0), PDF_RED);
-    draw_on(&mut backend, Page(2), PDF_BLUE);
-    draw_on(&mut backend, Page(3), PDF_BLUE);
-    let erased = backend.erase_touched(on_page(Page(3), (1600, 1600)), PDF_STROKE_WIDTH);
-    assert_eq!(erased, 1);
-
-    assert_eq!(files::drawn_pages(backend.board()), vec![Page(0), Page(2)]);
-}
-
-#[test]
-fn a_new_board_has_no_drawn_pages() {
-    assert!(files::drawn_pages(offline_backend().board()).is_empty());
-}
-
-#[test]
 fn export_writes_one_landscape_a4_page_per_chosen_page_top_to_bottom() {
     let mut backend = with_pages(3);
     draw_on(&mut backend, Page(0), PDF_RED);

@@ -10,8 +10,9 @@ at the end, and export the pages you pick to a vector PDF. Decision → ADR 0027
   at once, they get one new page, not two, and whatever both draw on it overlaps.
 - The pen draws only inside a page's printable area. Leaving the page ends the stroke; coming back
   starts a new one, so no line crosses the gap between pages.
-- "Export PDF" opens a dialog with a checkbox per page; pages with something drawn start checked.
-  The PDF holds the checked pages, top to bottom, as sharp vector strokes.
+- "Export PDF" opens a dialog with a field of pages to export, such as `1, 3-5` (ranges include
+  both ends); blank means every page. The PDF holds those pages, top to bottom, as sharp vector
+  strokes.
 
 ## Pages on the board
 
@@ -31,9 +32,8 @@ PDF export runs in `wb-backend` without egui; the frontend presents the page-sel
 
 ```mermaid
 flowchart TD
-    dialog["Export dialog: checkbox per page, page_count of them"] --> pre["pre-checked: a visible stroke's bbox intersects the page"]
-    pre --> pick["user confirms the checked pages"]
-    pick --> page["for each checked page, top to bottom"]
+    dialog["Export dialog: page list, blank = every page"] --> pick["user confirms: numbers and ranges a-b, 1 to page_count"]
+    pick --> page["for each chosen page, top to bottom, once"]
     page --> q["SpatialIndex::query page area"]
     q --> vis["keep visible strokes, in visible() order"]
     vis --> get["StrokeCache::get → points"]
@@ -48,6 +48,7 @@ flowchart TD
 | pages are shared board state: `AddPage` + `page_count` as a maximum | ADR 0027 · `board.md` guarantees 7–8 |
 | page `n` geometry: landscape A4, 842 × 595 pt, 1 pt = 16 world units, 16 pt gap, 14 pt printable inset | ADR 0027 · ADR 0014 |
 | strokes end at the page edge; renderer and PDF clip to the page | ADR 0027 |
-| vector PDF via `pdf-writer`; checkboxes, non-empty pages pre-checked | ADR 0027 |
+| vector PDF via `pdf-writer` | ADR 0027 |
+| page list `1, 3-5`, blank = every page | ADR 0041 |
 | board mode `Stacked` / `Infinite` fixed at creation; MVP only `Stacked` | ADR 0027 · file header open (G07) |
 | colours in the PDF | `Stroke` colour; opacity open (ADR 0028, proposed) |

@@ -13,8 +13,7 @@ use crate::view;
 use crate::view::action_bar::BarAction;
 use crate::view::export_dialog::ExportAction;
 use crate::view::start_menu::MenuAction;
-use wb_backend::{Backend, files, session::StartChoice};
-use wb_core::Board;
+use wb_backend::{Backend, session::StartChoice};
 
 enum App {
     Menu(StartMenu),
@@ -107,7 +106,6 @@ impl BoardScreen {
     }
 
     fn open_export_dialog(&mut self) {
-        let board = self.model.backend.board();
         let file = format!(
             "{PDF_FILE_NAME_PREFIX}{}.pdf",
             self.model.backend.status().code.as_str()
@@ -116,11 +114,7 @@ impl BoardScreen {
             || PathBuf::from(&file),
             |home| PathBuf::from(home).join(&file),
         );
-        self.export = Some(ExportDialog::new(
-            board.page_count(),
-            &files::drawn_pages(board),
-            path.display().to_string(),
-        ));
+        self.export = Some(ExportDialog::new(path.display().to_string()));
     }
 
     /// Shows the export dialog if it is open; closes it after a cancel or a successful export.

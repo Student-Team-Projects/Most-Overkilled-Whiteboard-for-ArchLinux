@@ -9,23 +9,6 @@ use wb_core::{Board, Intersects, Page, Rgba, Stroke, StrokePoints, WorldPos};
 use crate::board::BoardView;
 use crate::config::PDF_PAGE_SIZE_PT;
 
-/// The pages a visible stroke's bounding box touches, top to bottom: the pages the export dialog
-/// checks by default.
-///
-/// See also: ADR 0027.
-#[must_use]
-pub fn drawn_pages(board: &impl Board) -> Vec<Page> {
-    (0..board.page_count())
-        .map(Page)
-        .filter(|page| {
-            let bounds = page.bounds();
-            board
-                .visible()
-                .any(|stroke| stroke.bbox.intersects(&bounds))
-        })
-        .collect()
-}
-
 /// A vector PDF of `pages`, top to bottom whatever their order in `pages`, each once: one
 /// landscape A4 page of 842 × 595 pt per board page, holding the visible strokes that reach it,
 /// bottom first, in their colour, with width in points equal to world width / 16 and round caps

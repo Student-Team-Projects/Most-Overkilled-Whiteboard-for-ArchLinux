@@ -6144,6 +6144,7 @@ dependencies = [
  "eframe",
  "egui",
  "proptest",
+ "thiserror 2.0.21",
  "wb-backend",
  "wb-core",
 ]

@@ -1,8 +1,8 @@
-//! The PDF export dialog: default page choice and the export it runs.
+//! The PDF export dialog: the typed page list and the export it runs.
 
 use wb_backend::{Backend, EditOutcome, session::SessionCode};
 use wb_core::{Page, WorldPos};
-use wb_frontend::export_dialog::ExportDialog;
+use wb_frontend::export_dialog::{ExportDialog, PageListError};
 
 use crate::support::config::{AUTHOR, FACADE_CODE, RED, WIDTH};
 
@@ -19,22 +19,85 @@ fn temp_pdf(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("wb-{name}-{}.pdf", std::process::id()))
 }
 
-#[test]
-fn every_page_is_listed_and_only_drawn_pages_start_checked() {
-    let dialog = ExportDialog::new(4, &[Page(1), Page(3)], String::new());
-
-    assert_eq!(dialog.checked, vec![false, true, false, true]);
-    assert_eq!(dialog.chosen(), vec![Page(1), Page(3)]);
+fn typed(pages: &str) -> ExportDialog {
+    let mut dialog = ExportDialog::new(String::new());
+    pages.clone_into(&mut dialog.pages);
+    dialog
 }
 
 #[test]
-fn chosen_follows_the_checkboxes_top_to_bottom() {
-    let mut dialog = ExportDialog::new(3, &[Page(1)], String::new());
-    dialog.checked[2] = true;
-    dialog.checked[1] = false;
-    dialog.checked[0] = true;
+fn a_blank_page_list_exports_every_page() {
+    assert_eq!(typed("").chosen(3), Ok(vec![Page(0), Page(1), Page(2)]));
+    assert_eq!(typed("  ").chosen(2), Ok(vec![Page(0), Page(1)]));
+}
 
-    assert_eq!(dialog.chosen(), vec![Page(0), Page(2)]);
+#[test]
+fn a_new_dialog_starts_with_a_blank_page_list() {
+    assert!(ExportDialog::new(String::new()).pages.is_empty());
+}
+
+#[test]
+fn page_numbers_count_from_one() {
+    assert_eq!(typed("2").chosen(3), Ok(vec![Page(1)]));
+    assert_eq!(typed("1, 3").chosen(3), Ok(vec![Page(0), Page(2)]));
+}
+
+#[test]
+fn a_range_includes_both_ends() {
+    assert_eq!(typed("2-4").chosen(5), Ok(vec![Page(1), Page(2), Page(3)]));
+    assert_eq!(typed("3-3").chosen(5), Ok(vec![Page(2)]));
+    assert_eq!(typed("1-5").chosen(5).map(|pages| pages.len()), Ok(5));
+}
+
+#[test]
+fn pages_come_out_top_to_bottom_each_once() {
+    assert_eq!(
+        typed("4, 1-2, 2, 3-4").chosen(4),
+        Ok(vec![Page(0), Page(1), Page(2), Page(3)])
+    );
+}
+
+#[test]
+fn spaces_around_numbers_dashes_and_commas_are_ignored() {
+    assert_eq!(
+        typed(" 1 - 2 ,4 ").chosen(4),
+        Ok(vec![Page(0), Page(1), Page(3)])
+    );
+}
+
+#[test]
+fn an_item_that_is_not_a_page_or_range_is_reported() {
+    for item in ["a", "1-", "-2", "1-2-3", "1.5", "+2"] {
+        assert_eq!(
+            typed(item).chosen(5),
+            Err(PageListError::NotAPage(item.to_owned())),
+            "{item}"
+        );
+    }
+    assert_eq!(
+        typed("1,,2").chosen(5),
+        Err(PageListError::NotAPage(String::new()))
+    );
+}
+
+#[test]
+fn a_page_outside_the_board_is_reported() {
+    let no_such = |page| Err(PageListError::NoSuchPage { page, count: 3 });
+    assert_eq!(typed("0").chosen(3), no_such(0));
+    assert_eq!(typed("4").chosen(3), no_such(4));
+    assert_eq!(typed("2-9").chosen(3), no_such(9));
+    assert_eq!(
+        typed("99999999999").chosen(3),
+        Err(PageListError::NotAPage("99999999999".to_owned()))
+    );
+}
+
+#[test]
+fn a_backwards_range_is_reported() {
+    assert_eq!(
+        typed("3-1").chosen(3),
+        Err(PageListError::Backwards { first: 3, last: 1 })
+    );
 }
 
 #[test]
@@ -44,7 +107,8 @@ fn export_writes_the_chosen_pages_to_the_typed_path() {
     let stroke = [point, WorldPos::new(point.x + 100, point.y + 100)];
     assert_eq!(backend.add_stroke(&stroke, RED, WIDTH), EditOutcome::Done);
     let path = temp_pdf("dialog-export");
-    let mut dialog = ExportDialog::new(2, &[Page(1)], path.display().to_string());
+    let mut dialog = ExportDialog::new(path.display().to_string());
+    "2".clone_into(&mut dialog.pages);
 
     assert!(dialog.export(backend.view()));
 
@@ -55,15 +119,17 @@ fn export_writes_the_chosen_pages_to_the_typed_path() {
 }
 
 #[test]
-fn export_with_no_page_checked_writes_nothing_and_says_why() {
-    let mut backend = backend_with_pages(1);
-    let path = temp_pdf("dialog-nothing");
-    let mut dialog = ExportDialog::new(1, &[], path.display().to_string());
+fn export_of_a_wrong_page_list_writes_nothing_and_says_why() {
+    let mut backend = backend_with_pages(2);
+    let path = temp_pdf("dialog-wrong-pages");
+    let mut dialog = ExportDialog::new(path.display().to_string());
+    "3".clone_into(&mut dialog.pages);
 
     assert!(!dialog.export(backend.view()));
 
     assert!(!path.exists());
-    assert!(dialog.problem().is_some());
+    let expected = PageListError::NoSuchPage { page: 3, count: 2 }.to_string();
+    assert_eq!(dialog.problem(), Some(expected.as_str()));
 }
 
 #[test]
@@ -72,7 +138,7 @@ fn export_to_a_path_it_cannot_write_says_why() {
     let path = std::env::temp_dir()
         .join(format!("wb-no-such-dir-{}", std::process::id()))
         .join("board.pdf");
-    let mut dialog = ExportDialog::new(1, &[Page(0)], path.display().to_string());
+    let mut dialog = ExportDialog::new(path.display().to_string());
 
     assert!(!dialog.export(backend.view()));
 
