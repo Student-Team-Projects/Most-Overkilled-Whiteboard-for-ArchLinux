@@ -1,7 +1,7 @@
 //! Direct tests of the decoded stroke cache guarantees.
 
 use proptest::prelude::*;
-use wb_app::DecodeAll;
+use wb_backend::board::DecodeAll;
 use wb_core::{Raw, StrokeCodec, WorldPos};
 
 use crate::support::stroke_cache::{CountingCodec, Step, board, session, stroke_through};

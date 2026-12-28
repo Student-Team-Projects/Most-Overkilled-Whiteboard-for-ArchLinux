@@ -5855,6 +5855,7 @@ name = "wb-backend"
 version = "0.1.0"
 dependencies = [
  "log",
+ "proptest",
  "serde",
  "thiserror 2.0.21",
  "tokio",

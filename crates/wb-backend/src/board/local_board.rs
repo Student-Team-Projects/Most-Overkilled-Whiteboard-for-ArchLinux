@@ -5,9 +5,9 @@ use wb_core::{
     StrokeId, TombstoneBoard, WorldPos,
 };
 
+use super::eraser_utils::stroke_is_within_eraser_reach;
+use super::stroke_cache::DecodeAll;
 use crate::config::PIECE_BUDGET_BYTES;
-use crate::eraser_utils::stroke_is_within_eraser_reach;
-use crate::stroke_cache::DecodeAll;
 
 /// Whether a stroke went onto the board within the ops it was allowed to make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

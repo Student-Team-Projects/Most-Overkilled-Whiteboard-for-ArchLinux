@@ -2,8 +2,7 @@
 
 use std::time::Instant;
 
-use wb_app::local_board::SimpleLocalBoard;
-use wb_app::model::Model;
+use wb_backend::board::local_board::SimpleLocalBoard;
 use wb_backend::config::NET_OUTBOX_LIMIT;
 use wb_backend::session::net_thread::{Dht, NetCommand, NetEvent, NetThread};
 use wb_core::{Board, Op, TombstoneBoard, WorldPos};
@@ -194,9 +193,9 @@ fn a_full_outbox_drains_with_retries_alone_and_every_op_arrives()
 #[test]
 fn ops_drawn_here_are_authored_by_the_link_peer_id() -> Result<(), Box<dyn std::error::Error>> {
     let (mut alice, mut bob) = joined_pair()?;
-    let mut model = Model::new(alice.local_peer_id());
-    model.add_page();
-    for op in model.board.take_local_ops() {
+    let mut board = SimpleLocalBoard::new(alice.local_peer_id());
+    board.add_page();
+    for op in board.take_local_ops() {
         alice.send(NetCommand::Publish(op));
     }
     let author = wait_for(&mut bob, |event| match event {

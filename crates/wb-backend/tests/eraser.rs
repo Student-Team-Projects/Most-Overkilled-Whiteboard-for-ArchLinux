@@ -1,6 +1,6 @@
 //! The eraser's precise hit test.
 
-use wb_app::eraser_utils::stroke_is_within_eraser_reach;
+use wb_backend::board::eraser_utils::stroke_is_within_eraser_reach;
 use wb_core::{StrokePoints, WorldPos};
 
 use crate::support::config::REACH;

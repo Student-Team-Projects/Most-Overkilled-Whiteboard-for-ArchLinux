@@ -1,4 +1,4 @@
-//! Runtime tunables for the backend's network thread.
+//! Runtime tunables for the backend.
 
 /// Where the network thread listens: every interface, on a port the OS picks (ADR 0032 §9).
 pub const NET_LISTEN_ADDRESS: std::net::SocketAddr =
@@ -17,3 +17,7 @@ pub const DHT_REJOIN_INTERVAL: std::time::Duration = std::time::Duration::from_s
 pub const NET_COMMAND_QUEUE: usize = 64;
 /// Maximum delay between network maintenance ticks while no link event arrives.
 pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Largest encoded piece of a stroke, in bytes. Below the 1200-byte datagram so an Add packet
+/// with its metadata still fits; the exact budget comes with the packet format (T26 #50).
+pub const PIECE_BUDGET_BYTES: usize = 1000;

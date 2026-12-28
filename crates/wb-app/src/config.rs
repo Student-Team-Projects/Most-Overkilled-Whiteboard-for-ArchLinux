@@ -28,10 +28,6 @@ pub const MIN_ZOOM: f32 = 0.5;
 /// Largest zoom the camera allows (ADR 0013).
 pub const MAX_ZOOM: f32 = 2.0;
 
-/// Largest encoded piece of a stroke, in bytes. Below the 1200-byte datagram so an Add packet
-/// with its metadata still fits; the exact budget comes with the packet format (T26 #50).
-pub const PIECE_BUDGET_BYTES: usize = 1000;
-
 /// Eraser radius in screen pixels, the same at every zoom (ADR 0013).
 pub const ERASER_RADIUS_ON_SCREEN_PX: f32 = 8.0;
 

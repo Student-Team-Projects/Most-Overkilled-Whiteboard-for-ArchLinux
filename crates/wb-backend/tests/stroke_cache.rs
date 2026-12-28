@@ -1,6 +1,6 @@
 //! `DecodeAll`'s own tests.
 
-use wb_app::DecodeAll;
+use wb_backend::board::DecodeAll;
 use wb_core::{Aabb, EncodedPoints, WorldPos};
 
 use crate::support::stroke_cache::{CountingCodec, numbered_stroke, stroke_through};

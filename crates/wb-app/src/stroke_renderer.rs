@@ -6,7 +6,7 @@ use wb_core::{Aabb, Board, Intersects, Rgba, SpatialIndex, StrokeCodec, WorldPos
 use crate::color::to_color32;
 
 use crate::camera::AffineCamera;
-use crate::stroke_cache::DecodeAll;
+use wb_backend::board::DecodeAll;
 
 /// Walks `board.visible()` each frame and paints every stroke whose box meets the viewport. Keeps
 /// nothing between frames, so `invalidate` has nothing to do. Strokes are painted bottom first,

@@ -4,24 +4,11 @@ use wb_core::{PeerId, Rgba};
 
 /// Author of every test stroke.
 pub const AUTHOR: PeerId = PeerId(0);
-/// Colour of test strokes; no cache looks at it.
-pub const COLOR: Rgba = Rgba([0, 0, 0, 255]);
 /// Width of test strokes; no cache looks at it.
 pub const WIDTH: u32 = 16;
 
 /// The real piece budget in bytes: about one datagram.
 pub const BUDGET: usize = 1200;
-
-/// At most this many strokes in a generated board, so gets often hit the same stroke.
-pub const POOL: usize = 16;
-/// At most this many points in a generated stroke, few enough for one piece.
-pub const MAX_POINTS: usize = 32;
-/// Generated coordinates lie in `-SPAN..=SPAN`.
-pub const SPAN: i64 = 1000;
-/// Exclusive upper bound on the length of a generated malformed piece.
-pub const JUNK_LEN: usize = 32;
-/// At most this many steps in one generated session.
-pub const MAX_STEPS: usize = 128;
 
 /// One pixel at zoom 1, in world units.
 pub const ONE_WORLD_PIXEL: u32 = 16;
@@ -35,9 +22,6 @@ pub const FAR_OFF_SCREEN: wb_core::WorldPos = wb_core::WorldPos::new(1_000_000, 
 pub const RED: Rgba = Rgba([220, 40, 40, 255]);
 /// See `RED`.
 pub const BLUE: Rgba = Rgba([30, 90, 220, 255]);
-
-/// Eraser reach in world units, divisible by 5 for a 3-4-5 triangle.
-pub const REACH: u32 = 100;
 
 /// Points in a stroke too long for one piece of `PIECE_BUDGET_BYTES`.
 pub const LONG_STROKE_POINTS: i64 = 2_000;
@@ -58,11 +42,6 @@ pub const ZOOM_FACTOR: std::ops::Range<f32> = 0.001..1_000.0;
 pub const MAX_ZOOM_STEPS: usize = 8;
 /// How far the world point under the anchor may drift while zooming, in screen pixels.
 pub const ANCHOR_TOLERANCE_PX: f32 = 0.1;
-/// Board owned by network driver fixtures.
-pub const NET_BOARD: wb_core::BoardId = wb_core::BoardId([7; 8]);
-/// Loopback listener with an OS-selected port.
-pub const NET_LISTEN: std::net::SocketAddr =
-    std::net::SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
 /// A session code a user typed instead of the offered one.
 pub const TYPED_CODE: &str = "our-maths-class";
 /// The session code of the board being joined.
@@ -73,20 +52,3 @@ pub const JOIN_IPV4: &str = "10.0.0.7:4000";
 pub const JOIN_IPV4_AS_MULTIADDR: &str = "/ip4/10.0.0.7/udp/4000/quic-v1";
 /// A manual join address given as a QUIC multiaddr.
 pub const JOIN_MULTIADDR: &str = "/ip6/::1/udp/4001/quic-v1";
-
-/// The peer whose sync is under test.
-pub const ALICE: wb_core::PeerId = wb_core::PeerId(1);
-/// A remote peer.
-pub const BOB: wb_core::PeerId = wb_core::PeerId(2);
-/// Session code of the localhost sync tests.
-pub const SYNC_CODE: &str = "test-sync-code";
-/// Longest wait for a QUIC connection and an op to cross it on localhost.
-pub const NET_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
-/// Pause between polls of a net thread's events.
-pub const NET_POLL: std::time::Duration = std::time::Duration::from_millis(10);
-/// Board of the node that only bootstraps the DHT in the rendezvous test.
-pub const DHT_BOOT_CODE: &str = "test-dht-bootstrap";
-/// Session code two peers find each other by through the DHT.
-pub const DHT_CODE: &str = "test-dht-code";
-/// A third peer's code, of another board, in the same DHT.
-pub const DHT_OTHER_CODE: &str = "test-dht-other";
