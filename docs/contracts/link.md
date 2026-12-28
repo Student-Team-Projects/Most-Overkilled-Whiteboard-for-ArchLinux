@@ -28,10 +28,14 @@ uses the concrete `Sim` API; there is no shared `Link` trait (ADR 0041).
    the code is not admission control (ADR 0032 §7). Bootstrap/routing connections and protocol
    support alone never make `Link` open a session. An existing transport connection may be reused
    once the peer qualifies for an outbound session.
+6. A peer behind a NAT is reachable through a relay (ADR 0044). `Link` tries to replace a relayed
+   connection with a direct one before it opens the board session, and opens it on the relay if
+   that fails. The relay itself never gets a session.
 
 ## Not guaranteed
 
 - Delivery, ordering, or duplicate suppression. Protocols tolerate loss, reordering, and repeats.
+- A lasting session on a relay: public relays limit time and bytes (ADR 0044).
 - A bound on peer detection or reconnection time.
 - Cryptographic session-code authorization; discovery scoping does not prove knowledge of a secret.
 
@@ -57,6 +61,7 @@ claim that every behavior is tested against both implementations.
 | 5 | A peer with a different code, reachable through the same DHT, gets no session and no `PeerUp` at either side because neither side opens one |
 | 5 | Same-code provider and explicit manual endpoint each establish a session; a provider already connected for DHT traffic still qualifies |
 | 5 | Inbound sessions are accepted regardless of code; no outbound session is opened without a same-code provider result or manual endpoint |
+| 6 | Localhost: peers that cannot dial each other meet through a relay and keep talking after it is gone. Devnet: port-restricted NATs end on a direct session, symmetric NATs on a relayed one |
 | Integration | Devnet (ADR 0017, amended by ADR 0037): direct, manual, and LAN connectivity |
 
 The backend simulation exercises `SimpleLocalBoard` and `BoardSync` over `Sim`. It does not

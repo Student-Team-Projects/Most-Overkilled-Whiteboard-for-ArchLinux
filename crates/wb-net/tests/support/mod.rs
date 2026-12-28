@@ -9,5 +9,6 @@ pub mod log_capture;
 pub mod provider_store;
 pub mod raw_link;
 pub mod reject_log;
+pub mod relay_node;
 pub mod rendezvous;
 pub mod sim;

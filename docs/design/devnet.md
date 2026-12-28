@@ -8,12 +8,12 @@ In bridge mode, namespaces are `wb0` through `wb<N-1>`, attached to bridge `wbbr
 `chaos i delay 50ms` adds about 100 ms per round trip; `loss 20%` fails about 36% of exchanges.
 `heal` flushes stale ARP entries. Self-check: `scripts/devnet-test.sh`.
 
-NAT traversal is outside the current milestone (ADR 0037). Optional NAT scenarios use
+Hole punching is proven by `scripts/devnet-hole-punch-test.sh` (ADR 0044). NAT scenarios use
 `devnet.sh up N --nat port-restricted` or `--nat symmetric`. Each `wb<i>` then has a private `10.78.<i>.0/30` home link to router namespace
 `wbr<i>`; the router's WAN link joins `wbbr0`. A separate `wbrext` namespace at
 `10.77.0.250` is the external egress target.
 
-Port-restricted mode uses a fixed external address and port range; symmetric mode uses fully
+Port-restricted mode keeps the home's port on a fixed external address; symmetric mode uses fully
 randomized masquerade ports.
 
 nftables and `sudo` are required. Forwarding rules stay in `wbr*`; the root namespace holds only

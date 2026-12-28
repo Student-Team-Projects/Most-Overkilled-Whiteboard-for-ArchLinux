@@ -19,6 +19,8 @@ use wb_net::{
 mod config;
 #[path = "../tests/support/raw_endpoint.rs"]
 mod raw_endpoint;
+#[path = "../tests/support/relay_node.rs"]
+mod relay_node;
 use config::{
     FOLLOWUP_DELAY, HANDSHAKE_WAIT, MALFORMED_GOOD_SIZE, OVERSIZE_GOOD_SIZE, POLL, QUEUED_SIZE,
     RAW_READY_SIZE, RECOVERED_SIZE,
@@ -46,6 +48,11 @@ enum Command {
     Rendezvous {
         #[command(subcommand)]
         role: RendezvousRole,
+    },
+    /// A public DHT, relay and `AutoNAT` node; runs until killed.
+    Relay {
+        #[arg(value_parser = parse_socket_addr)]
+        listen: SocketAddr,
     },
 }
 
@@ -111,10 +118,11 @@ fn parse_socket_addr(value: &str) -> Result<SocketAddr, String> {
 struct ProbeLogger;
 impl log::Log for ProbeLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.target() == "quinn_proto::endpoint" || metadata.target() == "wb_net::link"
+        metadata.target() == "quinn_proto::endpoint"
+            || metadata.target().starts_with("wb_net::link")
     }
     fn log(&self, record: &log::Record<'_>) {
-        if record.target() == "wb_net::link" {
+        if record.target().starts_with("wb_net::link") {
             println!("DHT {}", record.args());
         } else if self.enabled(record.metadata())
             && record.args().to_string().starts_with("initial_dcid=")
@@ -148,6 +156,12 @@ async fn main() -> Result<(), Failure> {
         }
         Command::RawOversize(args) => raw_oversize(args.remote, args.local).await,
         Command::Rendezvous { role } => rendezvous_probe(role).await,
+        Command::Relay { listen } => {
+            let mut relay = relay_node::RelayNode::new(listen, true).await?;
+            println!("BOOTSTRAP_ADDR {}", relay.address);
+            relay.run().await;
+            Ok(())
+        }
     }
 }
 

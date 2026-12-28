@@ -125,7 +125,7 @@ raw_reset() {
 }
 
 command -v cargo >/dev/null
-check 'build probe' timeout 60 cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p wb-net --example link_probe
+check 'build probe' timeout 300 cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p wb-net --example link_probe
 ((fail == 0)) || exit 1
 if [[ "$MODE" == devnet ]]; then
   if [[ -z ${WB_DEVNET_SUDO:-} ]]; then sudo -v; fi

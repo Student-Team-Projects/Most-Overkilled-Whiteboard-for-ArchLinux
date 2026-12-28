@@ -68,7 +68,7 @@ Coordinate rule: every coordinate computation is `i64`; `i32` exists only as dec
 | Camera (concrete `AffineCamera`) | `camera.md` | accepted · ADR 0038 |
 | StrokeRenderer (concrete `Naive`) | `stroke-renderer.md` | accepted · ADR 0038 |
 | StrokeCache (concrete `DecodeAll`) | `stroke-cache.md` | accepted · ADR 0038 |
-| `Link` | `link.md` | accepted · ADR 0032, 0036, 0037 |
+| `Link` | `link.md` | accepted · ADR 0032, 0036, 0044 |
 | `Discovery` | `discovery.md` | accepted · ADR 0032 |
 | Broadcast (part of `BoardSync`) | `broadcast.md` | accepted · ADR 0035 |
 | `BoardSync` (protocol owner) | `board-sync.md` | accepted · ADR 0035 |

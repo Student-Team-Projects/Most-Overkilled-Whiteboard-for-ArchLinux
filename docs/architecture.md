@@ -82,7 +82,8 @@ first eight bytes, big-endian, of SHA-256(libp2p `PeerId` bytes) for this run.
 Dial directly using public-DHT providers or a manual address. Custom bootstrap addresses live
 only in a user TOML config; devnet supplies its own. Without custom config, Amino bootstrap and
 manual join remain available. Manual join accepts `join <code> [ip:port | multiaddr]`;
-`ip:port` maps to `/ip4/<ip>/udp/<port>/quic-v1`. Relay, AutoNAT, and DCUtR are deferred (ADR 0037).
+`ip:port` maps to `/ip4/<ip>/udp/<port>/quic-v1`. Peers
+behind NATs meet through a relay and hole punching (ADR 0044).
 
 Only same-code DHT providers and explicit manual endpoints qualify for board-protocol sessions
 (ADR 0036). Bootstrap/routing peers alone receive no board traffic; `ForeignBoard` filtering is a
@@ -108,7 +109,7 @@ It does not implement a shared `Link` trait with `Libp2pLink`; no shared conform
 random edits under faults, reports the ops each peer misses, then reconnects without faults and
 checks that the boards are equal and no operations are missing. This simulation does not exercise
 `Backend`, bounded queues, or the net thread. The real adapter is integrated in the ADR 0017 devnet
-for direct, manual, and LAN paths (ADR 0037).
+for direct, manual, LAN (ADR 0037) and NAT paths (ADR 0044).
 
 ## Seams and concrete components
 

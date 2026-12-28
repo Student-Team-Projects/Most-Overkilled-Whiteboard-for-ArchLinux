@@ -1,5 +1,7 @@
 //! Opaque QUIC adapter. libp2p identities, protocols, and swarm types stay inside this module.
 mod dial_gate;
+mod paths;
+mod relay;
 mod retry;
 mod session;
 
@@ -13,13 +15,14 @@ use std::{
 use crate::Time;
 use futures::{StreamExt, stream::FuturesUnordered};
 use libp2p::{
-    Multiaddr, PeerId as LibPeer, StreamProtocol, Swarm, SwarmBuilder,
+    Multiaddr, PeerId as LibPeer, StreamProtocol, Swarm, SwarmBuilder, autonat,
     core::ConnectedPoint,
-    identify, identity,
+    dcutr, identify, identity,
     kad::{self, store::MemoryStore},
     multiaddr::Protocol,
-    noise,
-    swarm::{NetworkBehaviour, SwarmEvent, dial_opts::DialOpts},
+    noise, relay as circuit,
+    swarm::{ConnectionId, NetworkBehaviour, SwarmEvent, dial_opts::DialOpts},
+    yamux,
 };
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -33,6 +36,8 @@ use crate::{
     join::JoinAddress,
     rendezvous::{ProviderKey, SessionCode},
 };
+use paths::Paths;
+use relay::{Reservation, relay_of};
 use retry::Retry;
 use session::{Job, Session};
 
@@ -98,10 +103,16 @@ struct Behaviour {
     identify: identify::Behaviour,
     streams: libp2p_stream::Behaviour,
     kad: kad::Behaviour<MemoryStore>,
+    relay: circuit::client::Behaviour,
+    dcutr: dcutr::Behaviour,
+    autonat: autonat::v2::client::Behaviour,
 }
 
 struct Peer {
     addresses: Vec<Multiaddr>,
+    /// The direct address that last answered a dial.
+    dialed: Option<Multiaddr>,
+    paths: Paths,
     retry: Retry,
     supports_link: Option<bool>,
     manual: bool,
@@ -112,6 +123,8 @@ impl Peer {
     fn new() -> Self {
         Self {
             addresses: Vec::new(),
+            dialed: None,
+            paths: Paths::default(),
             retry: Retry::new(),
             supports_link: None,
             manual: false,
@@ -142,6 +155,7 @@ pub struct Libp2pLink<D> {
     events: VecDeque<LinkEvent>,
     manual_addresses: HashSet<Multiaddr>,
     provider_key: Option<kad::RecordKey>,
+    reservation: Reservation,
     inbox: Inbox,
     now: Time,
     generation: u64,
@@ -181,17 +195,12 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
         for (peer, address) in &bootstrap_peers {
             kad.add_address(peer, address.clone());
         }
-        let behaviour = Behaviour {
-            dial_gate: dial_gate::DialGate::default(),
-            identify: identify::Behaviour::new(identify::Config::new(
-                LINK_IDENTIFY.to_owned(),
-                key.public(),
-            )),
-            streams: libp2p_stream::Behaviour::new(),
-            kad,
-        };
-        let incoming = behaviour
-            .streams
+        let identify = identify::Behaviour::new(identify::Config::new(
+            LINK_IDENTIFY.to_owned(),
+            key.public(),
+        ));
+        let streams = libp2p_stream::Behaviour::new();
+        let incoming = streams
             .new_control()
             .accept(StreamProtocol::new(LINK_PROTOCOL))
             .map_err(|e| LinkError::Protocol(e.to_string()))?;
@@ -200,7 +209,17 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             .with_quic()
             .with_dns()
             .map_err(|e| LinkError::Listen(format!("DNS resolver: {e}")))?
-            .with_behaviour(|_| behaviour)
+            .with_relay_client(noise::Config::new, yamux::Config::default)
+            .map_err(|e| LinkError::Noise(e.to_string()))?
+            .with_behaviour(|_, relay| Behaviour {
+                dial_gate: dial_gate::DialGate::default(),
+                identify,
+                streams,
+                kad,
+                relay,
+                dcutr: dcutr::Behaviour::new(local_peer),
+                autonat: autonat::v2::client::Behaviour::default(),
+            })
             .map_err(|e| LinkError::Listen(e.to_string()))?
             .build();
         swarm
@@ -243,6 +262,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             events: VecDeque::new(),
             manual_addresses: HashSet::new(),
             provider_key: None,
+            reservation: Reservation::default(),
             inbox: Inbox::new(board),
             now: Time(0),
             generation: 0,
@@ -325,11 +345,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
     ) -> Result<(), LinkError> {
         let key = kad::RecordKey::new(ProviderKey::derive(code).as_bytes());
         if self.swarm.external_addresses().next().is_some() {
-            self.swarm
-                .behaviour_mut()
-                .kad
-                .start_providing(key.clone())
-                .map_err(|error| LinkError::Rendezvous(error.to_string()))?;
+            self.publish(key.clone())?;
         } else if address.is_none() {
             return Err(LinkError::NoExternalAddress);
         }
@@ -429,6 +445,14 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             self.swarm.behaviour_mut().dial_gate.unblock(*id);
             false
         });
+        let late: Vec<_> = self
+            .peers
+            .iter()
+            .filter_map(|(id, peer)| peer.paths.upgrade_expired(self.now).then_some(*id))
+            .collect();
+        for peer in late {
+            self.stay_on_relay(peer, "timed out");
+        }
         self.reconnect_due();
     }
 
@@ -445,6 +469,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             if connected {
                 open.push(*id);
             } else {
+                unblock_relays(&mut self.swarm, &peer.addresses);
                 let dial = DialOpts::peer_id(*id)
                     .addresses(peer.addresses.clone())
                     .extend_addresses_through_behaviour()
@@ -492,6 +517,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
         match event {
             SwarmEvent::ConnectionEstablished {
                 peer_id: id,
+                connection_id,
                 endpoint,
                 ..
             } => {
@@ -500,11 +526,18 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
                 // A successful authenticated QUIC connection is contact, even while its
                 // whiteboard stream is still negotiating.
                 peer.retry.up();
+                let relayed = endpoint.is_relayed();
+                if relayed {
+                    peer.paths.relay_opened(connection_id, self.now);
+                }
                 if let ConnectedPoint::Dialer { mut address, .. } = endpoint {
                     if matches!(address.iter().last(), Some(Protocol::P2p(_))) {
                         address.pop();
                     }
                     peer.manual |= self.manual_addresses.contains(&address);
+                    if !relayed {
+                        peer.dialed = Some(address.clone());
+                    }
                     if !peer.addresses.contains(&address) {
                         peer.addresses.push(address);
                     }
@@ -512,14 +545,41 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
             }
             SwarmEvent::ConnectionClosed {
                 peer_id: id,
-                num_established: 0,
+                connection_id,
+                num_established,
                 ..
             } => {
-                self.down(id);
-                // A tick can arrive after stream loss but before the swarm reports transport
-                // closure. Keep that deadline due and dial as soon as closure is processed.
-                self.reconnect_due();
+                if let Some(peer) = self.peers.get_mut(&id) {
+                    peer.paths.closed(connection_id);
+                }
+                if num_established == 0 {
+                    self.down(id);
+                    // A tick can arrive after stream loss but before the swarm reports transport
+                    // closure. Keep that deadline due and dial as soon as closure is processed.
+                    self.reconnect_due();
+                } else {
+                    self.open_qualified(id);
+                }
             }
+            SwarmEvent::ListenerClosed { listener_id, .. } => {
+                self.reservation.closed(&mut self.swarm, listener_id);
+            }
+            // A relay reservation or AutoNAT found an address peers can use: publish it.
+            SwarmEvent::ExternalAddrConfirmed { address } => {
+                log::info!("reachable at {address}");
+                if let Some(key) = self.provider_key.clone()
+                    && let Err(error) = self.publish(key)
+                {
+                    log::warn!("{error}");
+                }
+            }
+            SwarmEvent::Behaviour(BehaviourEvent::Dcutr(dcutr::Event {
+                remote_peer_id: id,
+                result,
+            })) => match result {
+                Ok(_) => log::info!("direct upgrade with {:?} succeeded", peer_id(id)),
+                Err(error) => self.stay_on_relay(id, &error.to_string()),
+            },
             SwarmEvent::OutgoingConnectionError {
                 peer_id: Some(id), ..
             } => {
@@ -532,32 +592,65 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
                 }
             }
             SwarmEvent::Behaviour(BehaviourEvent::Identify(identify::Event::Received {
-                peer_id: id,
+                connection_id,
+                peer_id,
                 info,
-                ..
-            })) => {
-                let Some(peer) = self.peers.get_mut(&id) else {
-                    return;
-                };
-                if !self.swarm.is_connected(&id) {
-                    return;
-                }
-                peer.supports_link = Some(
-                    info.protocols
-                        .iter()
-                        .any(|protocol| protocol == &StreamProtocol::new(LINK_PROTOCOL)),
-                );
-                for addr in info.listen_addrs {
-                    if !peer.addresses.contains(&addr) {
-                        peer.addresses.push(addr.clone());
-                    }
-                }
-                self.open_qualified(id);
-                self.announce(id);
-            }
+            })) => self.identified(peer_id, connection_id, info),
             SwarmEvent::Behaviour(BehaviourEvent::Kad(event)) => self.kad_event(event),
             _ => {}
         }
+    }
+
+    fn identified(&mut self, id: LibPeer, connection: ConnectionId, info: identify::Info) {
+        let Some(peer) = self.peers.get_mut(&id) else {
+            return;
+        };
+        if !self.swarm.is_connected(&id) {
+            return;
+        }
+        peer.supports_link = Some(info.protocols.contains(&StreamProtocol::new(LINK_PROTOCOL)));
+        for addr in info.listen_addrs {
+            if !peer.addresses.contains(&addr) {
+                peer.addresses.push(addr);
+            }
+        }
+        peer.paths.identified(connection);
+        if peer.session.is_none() {
+            for relayed in peer.paths.redundant() {
+                self.swarm.close_connection(relayed);
+            }
+        }
+        if info.protocols.contains(&circuit::HOP_PROTOCOL_NAME)
+            && let Some(address) = peer.dialed.clone()
+        {
+            self.reservation.offer(&mut self.swarm, id, address);
+        }
+        self.open_qualified(id);
+        self.announce(id);
+    }
+
+    fn stay_on_relay(&mut self, id: LibPeer, reason: &str) {
+        if self
+            .peers
+            .get_mut(&id)
+            .is_some_and(|peer| peer.paths.give_up_upgrade())
+        {
+            log::info!(
+                "direct upgrade with {:?} failed, staying on the relay: {reason}",
+                peer_id(id)
+            );
+            self.open_qualified(id);
+        }
+    }
+
+    /// Announces this peer under `key`, at every external address known now.
+    fn publish(&mut self, key: kad::RecordKey) -> Result<(), LinkError> {
+        self.swarm
+            .behaviour_mut()
+            .kad
+            .start_providing(key)
+            .map(|_| ())
+            .map_err(|error| LinkError::Rendezvous(error.to_string()))
     }
 
     fn kad_event(&mut self, event: kad::Event) {
@@ -592,6 +685,7 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
                                 libp2p::core::Endpoint::Dialer,
                             )
                             .unwrap_or_default();
+                        unblock_relays(&mut self.swarm, &addresses);
                         let state = self.peers.entry(peer).or_insert_with(Peer::new);
                         let was_provider = state.provider;
                         state.provider = true;
@@ -628,7 +722,9 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
 
     fn open_qualified(&mut self, peer: LibPeer) {
         if self.peers.get(&peer).is_some_and(|state| {
-            (state.manual || state.provider) && state.supports_link == Some(true)
+            (state.manual || state.provider)
+                && state.supports_link == Some(true)
+                && state.paths.settled()
         }) {
             self.start_session(peer, None);
         }
@@ -671,6 +767,13 @@ impl<D: DeserializeOwned> Libp2pLink<D> {
         {
             session.announced = true;
             peer.retry.up();
+            peer.paths.give_up_upgrade();
+            let path = if peer.paths.is_direct() {
+                "directly"
+            } else {
+                "through a relay"
+            };
+            log::info!("{:?} connected {path}", peer_id(id));
             self.events.push_back(LinkEvent::PeerUp(peer_id(id)));
         }
     }
@@ -720,6 +823,13 @@ fn dial(swarm: &mut Swarm<Behaviour>, dial: DialOpts) -> Result<(), libp2p::swar
         .dial_gate
         .allow_dial(dial.connection_id());
     swarm.dial(dial)
+}
+
+// Reaching a peer through a relay dials the relay first, whose own retry must not hold it back.
+fn unblock_relays(swarm: &mut Swarm<Behaviour>, addresses: &[Multiaddr]) {
+    for relay in addresses.iter().filter_map(relay_of) {
+        swarm.behaviour_mut().dial_gate.unblock(relay);
+    }
 }
 
 fn peer_id(peer: LibPeer) -> PeerId {

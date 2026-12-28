@@ -187,7 +187,7 @@ check_mode() {
   check "$mode: home 1 cannot reach home 0" unreachable wb1 10.78.0.2
   check "$mode: egress to relay-side namespace" sudo ip netns exec wb0 ping -c1 -W1 10.77.0.250
   if [[ "$mode" == port-restricted ]]; then
-    check "$mode: fixed external port range rule" has_rule 'snat to 10\.77\.0\.100:40000-60000'
+    check "$mode: fixed external port range rule" has_rule 'snat to 10\.77\.0\.100:1024-65535'
     check "$mode: UDP mapping is endpoint-independent" udp_mapping_matches
     check "$mode: filtering admits contacted endpoint only" udp_filtering_proof
   else

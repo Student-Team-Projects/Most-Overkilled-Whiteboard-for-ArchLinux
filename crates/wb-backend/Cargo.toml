@@ -21,6 +21,7 @@ getrandom.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tracing-subscriber.workspace = true
 
 [[bin]]
 name = "wb-sim"
