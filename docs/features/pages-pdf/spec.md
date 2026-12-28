@@ -27,6 +27,8 @@ flowchart LR
 
 ## Export
 
+PDF export runs in `wb-backend` without egui; the frontend presents the page-selection dialog.
+
 ```mermaid
 flowchart TD
     dialog["Export dialog: checkbox per page, page_count of them"] --> pre["pre-checked: a visible stroke's bbox intersects the page"]

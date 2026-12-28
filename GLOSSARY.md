@@ -5,14 +5,18 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | Term | Meaning |
 |---|---|
 | **Board** | one shared whiteboard, identified by `BoardId`; its state = strokes + tombstones |
+| **Board view** | borrowed board, spatial index and decoded-point cache that the backend lends to the frontend for rendering |
+| **Backend** | owner of board editing, session networking and file operations for a whiteboard |
 | **Bootstrap node** | a known libp2p peer that helps a node join the Kademlia network |
 | **Camera** | affine matrix world ↔ screen (pan + zoom) |
 | **Chunk** | fixed-size world tile; unit of render caching |
 | **Contract** | the behaviour a component guarantees; `docs/contracts/` |
 | **Gossip** | broadcast by forwarding to a few random peers instead of all |
+| **Frontend** | the window, tools and views through which a person uses the whiteboard |
 | **Kosher** | code meeting every rule in `RULES.md` |
 | **Lamport timestamp** | logical clock on each stroke: max seen + 1; with `PeerId` gives draw order |
 | **Link** | the seam for sending messages between peers and receiving peer lifecycle events (ADR 0032) |
+| **Launcher** | the small program entry point that starts the frontend |
 | **Merge** | union of strokes and of tombstones; order and duplicates don't matter |
 | **MVP** | See `docs/roadmap.md` (ADR 0019) |
 | **Multiaddr** | a structured address that describes how to reach a network peer |
@@ -29,5 +33,5 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | **Stroke** | one finished freehand line: encoded points + bbox + colour + width; immutable; a long line may be split into several strokes (ADR 0020) |
 | **StrokeId** | the `OpId` `(PeerId, seq)` of the stroke's `Add` op — globally unique |
 | **Tombstone** | record that a stroke was erased; never removed in v1 |
-| **Working set** | unpacked points of the strokes the screen needs; held by `StrokeCache` |
+| **Working set** | unpacked points of the strokes the screen needs; held by the backend's `StrokeCache` |
 | **World unit** | 1/16 px at zoom 1.0; all coordinates are `i64` world units (ADR 0014) |
