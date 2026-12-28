@@ -67,7 +67,8 @@ impl Notices {
     }
 
     /// Posts what changed since the last call: peers that connected or left, all of them lost, a
-    /// new problem, or a join that has found nobody for a while. A problem that cleared goes away.
+    /// new problem, or a join that has found nobody for a while and reported no problem. A problem
+    /// that cleared goes away.
     pub fn observe(&mut self, peers: usize, problem: Option<&str>, now: f64) {
         if let Some(text) = peer_change(self.peers, peers) {
             let kind = if peers == 0 {
@@ -78,7 +79,7 @@ impl Notices {
             self.post(Topic::Connection, kind, text);
         }
         self.peers = peers;
-        if peers > 0 {
+        if peers > 0 || problem.is_some() {
             self.looking_since = None;
         }
         match problem {

@@ -62,3 +62,6 @@ pub const FACADE_LISTEN: std::net::SocketAddr =
 pub const FACADE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Pause between UI test polls.
 pub const FACADE_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// A window time long after any notice was posted, in seconds.
+pub const LATER: f64 = 1000.0;

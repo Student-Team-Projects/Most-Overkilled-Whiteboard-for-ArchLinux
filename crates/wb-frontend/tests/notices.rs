@@ -5,28 +5,8 @@ use std::time::Duration;
 use wb_frontend::config::JOIN_QUIET_SECONDS;
 use wb_frontend::notices::{NoticeKind, Notices, Topic};
 
-use crate::support::config::FACADE_CODE;
-
-const LATER: f64 = 1000.0;
-
-fn texts(notices: &Notices) -> Vec<(NoticeKind, String)> {
-    notices
-        .showing()
-        .map(|notice| (notice.kind, notice.text.clone()))
-        .collect()
-}
-
-fn info(text: &str) -> (NoticeKind, String) {
-    (NoticeKind::Info, text.to_owned())
-}
-
-fn error(text: &str) -> (NoticeKind, String) {
-    (NoticeKind::Error, text.to_owned())
-}
-
-fn still_looking() -> (NoticeKind, String) {
-    info("Nobody with this code found yet; still looking")
-}
+use crate::support::config::{FACADE_CODE, LATER};
+use crate::support::notices::{error, info, still_looking, texts};
 
 #[test]
 fn joining_a_board_says_which_code_it_looks_for() {
@@ -153,6 +133,15 @@ fn a_join_that_finds_nobody_for_a_while_says_it_is_still_looking_once() {
     notices.dismiss(Topic::Connection);
     notices.observe(0, None, LATER);
     assert!(texts(&notices).is_empty());
+}
+
+#[test]
+fn a_join_that_failed_never_says_still_looking() {
+    let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
+    notices.observe(0, Some("cannot join: no route"), 1.0);
+    notices.observe(0, None, JOIN_QUIET_SECONDS + 1.0);
+    assert!(!texts(&notices).contains(&still_looking()));
+    assert_eq!(notices.still_looking_in(JOIN_QUIET_SECONDS + 1.0), None);
 }
 
 #[test]
