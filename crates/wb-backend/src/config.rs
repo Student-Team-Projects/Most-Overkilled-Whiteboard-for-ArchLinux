@@ -21,3 +21,12 @@ pub const NET_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_mil
 /// Largest encoded piece of a stroke, in bytes. Below the 1200-byte datagram so an Add packet
 /// with its metadata still fits; the exact budget comes with the packet format (T26 #50).
 pub const PIECE_BUDGET_BYTES: usize = 1000;
+
+/// Groups of characters in a random session code, joined by `-`.
+pub const SESSION_CODE_GROUPS: usize = 3;
+/// Characters in each group of a random session code.
+pub const SESSION_CODE_GROUP_LEN: usize = 4;
+/// Characters of a random session code: 32 lowercase letters and digits without `i`, `l`, `o`
+/// and `u`, which are easy to misread. A power of two, so each random byte maps to one character
+/// without bias.
+pub const SESSION_CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";

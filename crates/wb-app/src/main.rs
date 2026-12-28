@@ -12,13 +12,13 @@ use wb_app::config::{
 };
 use wb_app::controller::PageStackController;
 use wb_app::model::Model;
-use wb_app::start_menu::{StartChoice, StartMenu};
+use wb_app::start_menu::StartMenu;
 use wb_app::view;
 use wb_app::view::action_bar::SessionStatus;
 use wb_app::view::start_menu::MenuAction;
 use wb_backend::config::{NET_LISTEN_ADDRESS, NET_TICK_INTERVAL};
-use wb_backend::session::NetConfig;
 use wb_backend::session::net_thread::{Dht, NetCommand, NetEvent, NetThread};
+use wb_backend::session::{NetConfig, StartChoice};
 use wb_core::PeerId;
 use wb_net::join::JoinCommand;
 

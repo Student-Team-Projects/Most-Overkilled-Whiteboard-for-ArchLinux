@@ -15,6 +15,7 @@ wb-core.workspace = true
 wb-net.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+getrandom.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

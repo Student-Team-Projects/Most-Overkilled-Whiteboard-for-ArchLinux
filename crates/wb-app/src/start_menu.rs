@@ -1,44 +1,6 @@
 //! The start menu: create a board or join one by session code.
 
-use thiserror::Error;
-use wb_net::join::{JoinCommand, JoinError};
-use wb_net::rendezvous::{SessionCode, SessionCodeError};
-
-use crate::config::{SESSION_CODE_ALPHABET, SESSION_CODE_GROUP_LEN, SESSION_CODE_GROUPS};
-
-/// How the user wants to start.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StartChoice {
-    /// A new board that others join with this code.
-    NewBoard(SessionCode),
-    /// Join the board with this code, at an address if one was given.
-    Join(JoinCommand),
-}
-
-impl StartChoice {
-    /// The session code of the board, whichever way it was started.
-    #[must_use]
-    pub fn session_code(&self) -> &SessionCode {
-        match self {
-            Self::NewBoard(code) => code,
-            Self::Join(command) => command.session_code(),
-        }
-    }
-}
-
-/// Why the menu stayed open, or why it opened without a code to offer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-pub enum MenuError {
-    /// The operating system gave no random bytes for the offered code; the user types one.
-    #[error("could not pick a random code ({0}); type one")]
-    NoRandomCode(getrandom::Error),
-    /// The code for a new board is blank or has a space inside.
-    #[error("{0}")]
-    Code(SessionCodeError),
-    /// The join code or address is invalid.
-    #[error("{0}")]
-    Join(JoinError),
-}
+use wb_backend::session::{StartChoice, StartError};
 
 /// What the user typed into the start menu, and the last error. Spaces around each field are
 /// ignored.
@@ -50,7 +12,7 @@ pub struct StartMenu {
     pub join_code: String,
     /// Address of a peer of the board to join, as `ip:port` or a QUIC multiaddr; may be blank.
     pub join_address: String,
-    error: Option<MenuError>,
+    error: Option<StartError>,
 }
 
 impl StartMenu {
@@ -59,9 +21,9 @@ impl StartMenu {
     /// operating system has no random bytes, the code is blank and `error` says why.
     #[must_use]
     pub fn new() -> Self {
-        let (new_code, error) = match random_code() {
+        let (new_code, error) = match StartChoice::random_code() {
             Ok(code) => (code, None),
-            Err(error) => (String::new(), Some(MenuError::NoRandomCode(error))),
+            Err(error) => (String::new(), Some(error)),
         };
         Self {
             new_code,
@@ -74,9 +36,7 @@ impl StartMenu {
     /// Chooses a new board under `new_code`. Returns `None` and keeps the reason in `error`
     /// when the code is blank or has a space inside.
     pub fn create(&mut self) -> Option<StartChoice> {
-        let choice = SessionCode::new(self.new_code.trim())
-            .map(StartChoice::NewBoard)
-            .map_err(MenuError::Code);
+        let choice = StartChoice::new_board(&self.new_code);
         self.settle(choice)
     }
 
@@ -85,31 +45,17 @@ impl StartMenu {
     /// two fields are not a valid `join <code> [ip:port | multiaddr]` command, e.g. a space inside
     /// the code or an address that is neither `ip:port` nor a QUIC multiaddr.
     pub fn join(&mut self) -> Option<StartChoice> {
-        let choice = self
-            .join_command()
-            .map(StartChoice::Join)
-            .map_err(MenuError::Join);
+        let choice = StartChoice::join(&self.join_code, &self.join_address);
         self.settle(choice)
     }
 
     /// Why the last choice failed, or why no code is offered; `None` after a successful choice.
     #[must_use]
-    pub fn error(&self) -> Option<&MenuError> {
+    pub fn error(&self) -> Option<&StartError> {
         self.error.as_ref()
     }
 
-    /// The two fields as one `join <code> [address]` command for `JoinCommand::parse`, which
-    /// does all the checking. A blank code is caught first: the parser would take the address
-    /// for the code.
-    fn join_command(&self) -> Result<JoinCommand, JoinError> {
-        let code = self.join_code.trim();
-        if code.is_empty() {
-            return Err(JoinError::MissingCode);
-        }
-        JoinCommand::parse(&format!("join {code} {}", self.join_address.trim()))
-    }
-
-    fn settle(&mut self, choice: Result<StartChoice, MenuError>) -> Option<StartChoice> {
+    fn settle(&mut self, choice: Result<StartChoice, StartError>) -> Option<StartChoice> {
         match choice {
             Ok(choice) => {
                 self.error = None;
@@ -127,23 +73,4 @@ impl Default for StartMenu {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn random_code() -> Result<String, getrandom::Error> {
-    let mut bytes = [0u8; SESSION_CODE_GROUPS * SESSION_CODE_GROUP_LEN];
-    getrandom::fill(&mut bytes)?;
-    let groups: Vec<String> = bytes
-        .chunks(SESSION_CODE_GROUP_LEN)
-        .map(|group| {
-            group
-                .iter()
-                .map(|byte| {
-                    char::from(
-                        SESSION_CODE_ALPHABET[usize::from(*byte) % SESSION_CODE_ALPHABET.len()],
-                    )
-                })
-                .collect()
-        })
-        .collect();
-    Ok(groups.join("-"))
 }

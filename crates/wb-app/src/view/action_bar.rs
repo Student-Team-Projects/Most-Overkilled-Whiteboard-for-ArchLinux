@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 
 use egui::RichText;
-use wb_net::rendezvous::SessionCode;
+use wb_backend::session::SessionCode;
 
 use crate::config::ACTION_ICON_SIZE;
 

@@ -8,15 +8,6 @@ use wb_core::Rgba;
 /// an error before it falls back).
 pub const DEFAULT_LOG_FILTER: &str = "info,wb_backend=debug,wgpu_hal=off,wgpu_core=warn";
 
-/// Groups of characters in a random session code, joined by `-`.
-pub const SESSION_CODE_GROUPS: usize = 3;
-/// Characters in each group of a random session code.
-pub const SESSION_CODE_GROUP_LEN: usize = 4;
-/// Characters of a random session code: 32 lowercase letters and digits without `i`, `l`, `o`
-/// and `u`, which are easy to misread. A power of two, so each random byte maps to one character
-/// without bias.
-pub const SESSION_CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
-
 /// World units in one screen pixel at zoom 1 (ADR 0014).
 pub const WORLD_UNITS_PER_PIXEL: u16 = 16;
 

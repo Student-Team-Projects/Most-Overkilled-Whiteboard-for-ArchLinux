@@ -1,22 +1,23 @@
 //! The start menu: a new board under a random or typed session code, or a join by code with an
 //! optional address.
 
-use wb_app::config::{SESSION_CODE_ALPHABET, SESSION_CODE_GROUP_LEN, SESSION_CODE_GROUPS};
-use wb_app::start_menu::{MenuError, StartChoice, StartMenu};
-use wb_net::join::{JoinAddress, JoinError};
+use wb_app::start_menu::StartMenu;
+use wb_backend::config::{SESSION_CODE_ALPHABET, SESSION_CODE_GROUP_LEN, SESSION_CODE_GROUPS};
+use wb_backend::session::{JoinAddress, JoinError};
+use wb_backend::session::{StartChoice, StartError};
 
 use crate::support::config::{
     JOIN_CODE, JOIN_IPV4, JOIN_IPV4_AS_MULTIADDR, JOIN_MULTIADDR, TYPED_CODE,
 };
 
-fn joined(menu: &mut StartMenu) -> Option<wb_net::join::JoinCommand> {
+fn joined(menu: &mut StartMenu) -> Option<wb_backend::session::JoinCommand> {
     match menu.join() {
         Some(StartChoice::Join(command)) => Some(command),
         _ => None,
     }
 }
 
-fn address(command: &wb_net::join::JoinCommand) -> Option<&str> {
+fn address(command: &wb_backend::session::JoinCommand) -> Option<&str> {
     command
         .address()
         .map(|JoinAddress::Multiaddr(address)| address.as_str())
@@ -68,7 +69,7 @@ fn create_with_a_blank_code_stays_in_the_menu_with_an_error() {
     let mut menu = StartMenu::new();
     menu.new_code = "   ".to_owned();
     assert!(menu.create().is_none());
-    assert!(matches!(menu.error(), Some(MenuError::Code(_))));
+    assert!(matches!(menu.error(), Some(StartError::Code(_))));
 }
 
 #[test]
@@ -76,7 +77,7 @@ fn create_with_a_space_inside_the_code_stays_in_the_menu_with_an_error() {
     let mut menu = StartMenu::new();
     menu.new_code = "two words".to_owned();
     assert!(menu.create().is_none());
-    assert!(matches!(menu.error(), Some(MenuError::Code(_))));
+    assert!(matches!(menu.error(), Some(StartError::Code(_))));
 }
 
 #[test]
@@ -84,7 +85,10 @@ fn join_requires_a_session_code() {
     let mut menu = StartMenu::new();
     menu.join_address = JOIN_IPV4.to_owned();
     assert!(menu.join().is_none());
-    assert_eq!(menu.error(), Some(&MenuError::Join(JoinError::MissingCode)));
+    assert_eq!(
+        menu.error(),
+        Some(&StartError::Join(JoinError::MissingCode))
+    );
 }
 
 #[test]
@@ -92,7 +96,7 @@ fn join_rejects_a_code_with_a_space_inside() {
     let mut menu = StartMenu::new();
     menu.join_code = "two words".to_owned();
     assert!(menu.join().is_none());
-    assert!(matches!(menu.error(), Some(MenuError::Join(_))));
+    assert!(matches!(menu.error(), Some(StartError::Join(_))));
 }
 
 #[test]
@@ -135,7 +139,7 @@ fn join_rejects_a_malformed_address() {
         assert!(menu.join().is_none(), "{bad:?} was accepted");
         assert_eq!(
             menu.error(),
-            Some(&MenuError::Join(JoinError::InvalidAddress)),
+            Some(&StartError::Join(JoinError::InvalidAddress)),
             "{bad:?}"
         );
     }
