@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-const BUILT_IN: &str = include_str!("../bootstrap.toml");
+const BUILT_IN: &str = include_str!("../../bootstrap.toml");
 
 /// Network settings read from TOML.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]

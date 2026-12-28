@@ -5844,13 +5844,21 @@ dependencies = [
  "getrandom 0.3.4",
  "log",
  "proptest",
- "serde",
  "thiserror 2.0.21",
  "tokio",
- "toml",
  "tracing-subscriber",
+ "wb-backend",
  "wb-core",
  "wb-net",
+]
+
+[[package]]
+name = "wb-backend"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde",
+ "toml",
 ]
 
 [[package]]

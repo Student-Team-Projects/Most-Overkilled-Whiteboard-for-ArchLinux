@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use wb_app::bootstrap::NetConfig;
+use wb_backend::session::NetConfig;
 
 use crate::support::config::USER_BOOTSTRAP;
 

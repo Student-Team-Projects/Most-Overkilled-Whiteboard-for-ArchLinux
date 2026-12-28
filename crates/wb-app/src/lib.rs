@@ -1,7 +1,6 @@
 //! The whiteboard app: camera, tools, rendering and the window's views. `main.rs` only opens
 //! the window.
 
-pub mod bootstrap;
 pub mod camera;
 mod color;
 pub mod config;

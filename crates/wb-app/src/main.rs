@@ -7,7 +7,6 @@ use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
 
 use tracing_subscriber::EnvFilter;
-use wb_app::bootstrap::NetConfig;
 use wb_app::config::{
     DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, NET_LISTEN_ADDRESS, NET_TICK_INTERVAL,
     TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
@@ -19,6 +18,7 @@ use wb_app::start_menu::{StartChoice, StartMenu};
 use wb_app::view;
 use wb_app::view::action_bar::SessionStatus;
 use wb_app::view::start_menu::MenuAction;
+use wb_backend::session::NetConfig;
 use wb_core::PeerId;
 use wb_net::join::JoinCommand;
 
