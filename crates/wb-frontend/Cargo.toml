@@ -12,6 +12,7 @@ wb-backend = { workspace = true }
 wb-core.workspace = true
 eframe = { workspace = true }
 egui = { workspace = true }
+thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

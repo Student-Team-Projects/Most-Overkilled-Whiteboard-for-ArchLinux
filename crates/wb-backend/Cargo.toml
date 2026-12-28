@@ -18,8 +18,11 @@ thiserror.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
 getrandom.workspace = true
+tempfile.workspace = true
+pdf-writer.workspace = true
 
 [dev-dependencies]
+lopdf.workspace = true
 proptest.workspace = true
 
 [[bin]]
