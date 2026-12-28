@@ -23,6 +23,7 @@ tokio.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 tracing = "0.1"
+tracing-subscriber.workspace = true
 clap.workspace = true
 
 [[bin]]

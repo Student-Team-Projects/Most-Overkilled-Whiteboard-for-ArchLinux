@@ -87,3 +87,13 @@ fn drop_reports_thread_panic() -> Result<(), Box<dyn std::error::Error>> {
     );
     Ok(())
 }
+
+#[test]
+fn occupied_listener_reports_link_setup_failure() -> Result<(), Box<dyn std::error::Error>> {
+    let reservation = UdpSocket::bind(NET_LISTEN)?;
+    assert!(matches!(
+        NetThread::start_with_time_source(NET_BOARD, reservation.local_addr()?, || NET_CLOCK_FIRST),
+        Err(NetThreadError::Link(_))
+    ));
+    Ok(())
+}

@@ -148,24 +148,23 @@ async fn main() -> Result<(), Failure> {
 }
 
 async fn rendezvous_probe(role: RendezvousRole) -> Result<(), Failure> {
-    let (role_name, code, bootstrap, ip) = match role {
-        RendezvousRole::Bootstrap { advertise_ip } => ("bootstrap", None, Vec::new(), advertise_ip),
+    let role_name = match &role {
+        RendezvousRole::Bootstrap { .. } => "bootstrap",
+        RendezvousRole::Host { .. } => "host",
+        RendezvousRole::Join { .. } => "join",
+    };
+    let (code, bootstrap, ip) = match role {
+        RendezvousRole::Bootstrap { advertise_ip } => (None, Vec::new(), advertise_ip),
         RendezvousRole::Host {
             code,
             bootstrap,
             advertise_ip,
-        } => (
-            "host",
-            Some(SessionCode::new(&code)?),
-            vec![bootstrap],
-            advertise_ip,
-        ),
-        RendezvousRole::Join {
+        }
+        | RendezvousRole::Join {
             code,
             bootstrap,
             advertise_ip,
         } => (
-            "join",
             Some(SessionCode::new(&code)?),
             vec![bootstrap],
             advertise_ip,
@@ -246,8 +245,8 @@ async fn run_link(
         .map(|value| value.parse::<u64>())
         .transpose()?
         .unwrap_or(config::DEFAULT_SECONDS);
-    let queue_trigger = env::var_os("WB_PROBE_QUEUE_TRIGGER").map(PathBuf::from);
-    let reconnect_trigger = env::var_os("WB_PROBE_RECONNECT_TRIGGER").map(PathBuf::from);
+    let mut queue_trigger = env::var_os("WB_PROBE_QUEUE_TRIGGER").map(PathBuf::from);
+    let mut reconnect_trigger = env::var_os("WB_PROBE_RECONNECT_TRIGGER").map(PathBuf::from);
     let mut state = Scenario::default();
     let mut counts = [0; 4];
     let mut interval = tokio::time::interval(POLL);
@@ -261,8 +260,7 @@ async fn run_link(
                     send(&mut link, peer, "malformed-followup", MALFORMED_GOOD_SIZE)?;
                     state.followup = None;
                 }
-                if !state.queued && queue_trigger.as_ref().is_some_and(|path| path.exists()) {
-                    state.queued = true;
+                if queue_trigger.take_if(|path| path.exists()).is_some() {
                     let peer = state.peer.ok_or("queue trigger before PeerUp")?;
                     let bytes = valid_packet(QUEUED_SIZE)?;
                     let mut accepted = 0;
@@ -272,8 +270,7 @@ async fn run_link(
                     }
                     println!("QUEUED_DOWN ms={now} accepted={accepted} len={QUEUED_SIZE}");
                 }
-                if !state.redialed && reconnect_trigger.as_ref().is_some_and(|path| path.exists()) {
-                    state.redialed = true;
+                if reconnect_trigger.take_if(|path| path.exists()).is_some() {
                     link.connect(remote.ok_or("redial trigger requires remote")?)?;
                     eprintln!("MANUAL_REDISCOVERY ms={now} restarted listener has a NEW identity");
                 }
@@ -300,8 +297,6 @@ struct Scenario {
     ups: usize,
     down_ms: Option<u64>,
     followup: Option<(PeerId, u64)>,
-    queued: bool,
-    redialed: bool,
     forget_observed: bool,
 }
 

@@ -63,11 +63,7 @@ impl Holder {
     /// Builds a participant bootstrapped to this holder and optionally joined to `code`.
     /// The holder must already be listening; setup failures panic as test failures.
     pub async fn participant(&self, code: Option<&SessionCode>) -> TestLink {
-        let mut link =
-            TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, std::slice::from_ref(&self.address))
-                .await
-                .unwrap();
-        link.confirm_external_address(link.listen_addr()).unwrap();
+        let mut link = Participant::confirmed(std::slice::from_ref(&self.address)).await;
         if let Some(code) = code {
             link.join_session(code, None).unwrap();
         }
@@ -202,16 +198,8 @@ impl Holder {
         code: &SessionCode,
         ordering: Ordering,
     ) -> (Self, TestLink, TestLink) {
-        Self::ordered_participants_with_protocol(code, ordering, false).await
-    }
-
-    async fn ordered_participants_with_protocol(
-        code: &SessionCode,
-        ordering: Ordering,
-        whiteboard: bool,
-    ) -> (Self, TestLink, TestLink) {
         for _ in 0..IDENTITY_ORDERING_ATTEMPTS {
-            let holder = Self::with_whiteboard_protocol(whiteboard).await;
+            let holder = Self::with_whiteboard_protocol(false).await;
             let mut first = holder.participant(None).await;
             let mut second = holder.participant(None).await;
             let matches = [&first, &second].into_iter().all(|link| {
@@ -266,16 +254,12 @@ impl Holder {
     /// Drives the holder and both links until each observes the other, or panics at
     /// `LINK_TIMEOUT`. Both participants must already have joined the same session.
     pub async fn connect(&mut self, provider: &mut TestLink, consumer: &mut TestLink) {
-        tokio::time::timeout(LINK_TIMEOUT, async {
-            let (mut provider_up, mut consumer_up) = (false, false);
-            while !provider_up || !consumer_up {
-                tokio::select! {
-                    () = self.step() => {}
-                    event = provider.next_event() => provider_up |= event == LinkEvent::PeerUp(consumer.local_peer_id()),
-                    event = consumer.next_event() => consumer_up |= event == LinkEvent::PeerUp(provider.local_peer_id()),
-                }
+        connected_with(provider, consumer, async {
+            loop {
+                self.step().await;
             }
-        }).await.unwrap();
+        })
+        .await;
     }
 
     /// Drives both participants for `RENDEZVOUS_QUIET` and asserts neither sees the other.
@@ -376,10 +360,22 @@ pub fn multiaddr(command: &JoinCommand) -> Option<&str> {
 /// Drives both links until each observes the other, or panics at `LINK_TIMEOUT`.
 /// Both links must already be running and configured to discover one another.
 pub async fn connected(left: &mut TestLink, right: &mut TestLink) {
+    connected_with(left, right, std::future::pending()).await;
+}
+
+/// Drives both peers throughout the wait, including after either reports up.
+/// The background driver must stay pending; unrelated holder events are ignored.
+async fn connected_with(
+    left: &mut TestLink,
+    right: &mut TestLink,
+    background: impl std::future::Future<Output = ()>,
+) {
+    tokio::pin!(background);
     tokio::time::timeout(LINK_TIMEOUT, async {
         let (mut left_up, mut right_up) = (false, false);
         while !left_up || !right_up {
             tokio::select! {
+                () = &mut background => panic!("background driver stopped"),
                 event = left.next_event() => left_up |= event == LinkEvent::PeerUp(right.local_peer_id()),
                 event = right.next_event() => right_up |= event == LinkEvent::PeerUp(left.local_peer_id()),
             }
@@ -404,26 +400,28 @@ pub async fn settle_links(left: &mut TestLink, right: &mut TestLink) {
 /// Drives both links and a seed until the links observe each other, or panics at `LINK_TIMEOUT`.
 /// The links must already be running and able to discover each other through `seed`.
 pub async fn connect_through(left: &mut TestLink, seed: &mut TestLink, right: &mut TestLink) {
-    tokio::time::timeout(LINK_TIMEOUT, async {
-        let (mut left_up, mut right_up) = (false, false);
-        while !left_up || !right_up {
-            tokio::select! {
-                event = left.next_event() => left_up |= event == LinkEvent::PeerUp(right.local_peer_id()),
-                _ = seed.next_event() => {}
-                event = right.next_event() => right_up |= event == LinkEvent::PeerUp(left.local_peer_id()),
-            }
+    connected_with(left, right, async {
+        loop {
+            let _ = seed.next_event().await;
         }
-    }).await.unwrap();
+    })
+    .await;
 }
 
 impl Participant {
-    /// Builds a participant using the supplied bootstrap multiaddresses and joins `code`.
-    /// Bootstrap entries must be valid; setup failures panic as test failures.
-    pub async fn session(bootstrap: &[String], code: &SessionCode) -> TestLink {
+    /// Builds and confirms a participant with the supplied bootstrap addresses.
+    async fn confirmed(bootstrap: &[String]) -> TestLink {
         let mut link = TestLink::new_with_bootstrap(OURS, LOCAL_LISTEN, bootstrap)
             .await
             .unwrap();
         link.confirm_external_address(link.listen_addr()).unwrap();
+        link
+    }
+
+    /// Builds a participant using the supplied bootstrap multiaddresses and joins `code`.
+    /// Bootstrap entries must be valid; setup failures panic as test failures.
+    pub async fn session(bootstrap: &[String], code: &SessionCode) -> TestLink {
+        let mut link = Self::confirmed(bootstrap).await;
         link.join_session(code, None).unwrap();
         link
     }

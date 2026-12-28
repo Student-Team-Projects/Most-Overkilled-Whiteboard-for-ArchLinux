@@ -3,14 +3,9 @@
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-D="$ROOT/scripts/devnet.sh"
-PROBE="$ROOT/target/debug/examples/link_probe"
-MODE=${1:-devnet}
-[[ "$MODE" == devnet || "$MODE" == --localhost ]] || { echo 'usage: devnet-rendezvous-test.sh [--localhost]' >&2; exit 2; }
-LOGS=$(mktemp -d "${TMPDIR:-/tmp}/wb-rendezvous.XXXXXX")
+source "$ROOT/scripts/support/transport.sh"
+transport_init wb-rendezvous "$@"
 CODE='rendezvous-secret-71'
-PIDS=()
-NETNS=0
 pass=0 fail=0
 SELF=$$
 FINALIZED=0
@@ -75,18 +70,10 @@ check() {
   else echo "FAIL  $label (logs: $LOGS)"; fail=$((fail+1)); fi
   mark "$label"
 }
-wait_for() {
-  local file=$1 pattern=$2 deadline=$((SECONDS+$3))
-  until grep -Eq "$pattern" "$file" 2>/dev/null; do
-    ((SECONDS < deadline)) || { echo "timed out: $pattern in $file" >&2; return 1; }
-    sleep .1
-  done
-}
+
 start() {
   local index=$1 name=$2; shift 2
-  if [[ "$MODE" == devnet ]]; then "$D" run "$index" "$PROBE" rendezvous "$@" >"$LOGS/$name" 2>&1 &
-  else "$PROBE" rendezvous "$@" >"$LOGS/$name" 2>&1 & fi
-  LAST_PID=$!; PIDS+=("$LAST_PID")
+  start_process "$index" "$name" "$PROBE" rendezvous "$@"
 }
 command -v cargo >/dev/null
 check 'build rendezvous probe' timeout 60 cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p wb-net --example link_probe

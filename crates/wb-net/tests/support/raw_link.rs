@@ -3,6 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use std::net::SocketAddr;
 
+use futures::{AsyncReadExt, AsyncWriteExt};
+
 use super::config::{self, IDENTITY_SEED, LINK_TIMEOUT, LOCAL_LISTEN, UDP_PROBE_BUFFER};
 use super::link::TestLink;
 #[path = "raw_endpoint.rs"]
@@ -108,4 +110,23 @@ impl DialProbe {
         let mut buffer = vec![0; UDP_PROBE_BUFFER];
         while self.0.try_recv_from(&mut buffer).is_ok() {}
     }
+}
+
+/// Reads a raw frame independently of the production codec; the caller owns its timeout.
+pub async fn read_frame(stream: &mut Wire) -> Vec<u8> {
+    let mut prefix = [0; size_of::<u16>()];
+    stream.read_exact(&mut prefix).await.unwrap();
+    let mut bytes = vec![0; usize::from(u16::from_be_bytes(prefix))];
+    stream.read_exact(&mut bytes).await.unwrap();
+    bytes
+}
+
+/// Writes and flushes an independent raw frame; the caller owns its timeout.
+pub async fn write_frame(stream: &mut Wire, bytes: &[u8]) {
+    stream
+        .write_all(&u16::try_from(bytes.len()).unwrap().to_be_bytes())
+        .await
+        .unwrap();
+    stream.write_all(bytes).await.unwrap();
+    stream.flush().await.unwrap();
 }

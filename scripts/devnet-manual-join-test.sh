@@ -3,13 +3,8 @@
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-D="$ROOT/scripts/devnet.sh"
-PROBE="$ROOT/target/debug/examples/link_probe"
-MODE=${1:-devnet}
-[[ "$MODE" == devnet || "$MODE" == --localhost ]] || { echo 'usage: devnet-manual-join-test.sh [--localhost]' >&2; exit 2; }
-LOGS=$(mktemp -d "${TMPDIR:-/tmp}/wb-manual-join.XXXXXX")
-PIDS=()
-NETNS=0
+source "$ROOT/scripts/support/transport.sh"
+transport_init wb-manual-join "$@"
 cleanup() {
   trap - EXIT INT TERM
   for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
@@ -32,17 +27,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 start() {
   local ns=$1 name=$2; shift 2
-  if [[ "$MODE" == devnet ]]; then "$D" run "$ns" env WB_PROBE_SECONDS=15 "$PROBE" "$@" >"$LOGS/$name" 2>&1 &
-  else env WB_PROBE_SECONDS=15 "$PROBE" "$@" >"$LOGS/$name" 2>&1 & fi
-  PIDS+=("$!")
+  start_process "$ns" "$name" env WB_PROBE_SECONDS=15 "$PROBE" "$@"
 }
-wait_for() {
-  local file=$1 pattern=$2 deadline=$((SECONDS + ${3:-10}))
-  until grep -Eq "$pattern" "$file" 2>/dev/null; do
-    ((SECONDS < deadline)) || { echo "timed out waiting for $pattern; logs: $LOGS" >&2; return 1; }
-    sleep .1
-  done
-}
+
 command -v cargo >/dev/null
 cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p wb-net --example link_probe
 if [[ "$MODE" == devnet ]]; then
@@ -73,13 +60,9 @@ if grep -Fq "$CODE" "$LOGS"/*; then echo 'session code leaked into logs' >&2; ex
 printf 'PASS explicit-address manual transport join; mode=%s; logs=%s\n' "$MODE" "$LOGS"
 WRONG_PEER=12D3KooWGgcugpCMwtNVsxfqeKgC7LUG4RXfC763xHCB6MidCQnb
 [[ "$WRONG_PEER" != "$(awk '/^LISTEN / {print $4; exit}' "$LOGS/listener")" ]] || { echo 'negative fixture unexpectedly matches listener identity' >&2; exit 1; }
-if [[ "$MODE" == devnet ]]; then
-  "$D" run 1 env WB_PROBE_SECONDS=4 "$PROBE" manual "$CODE" "/ip4/$JOIN_ADDR/udp/$PORT/quic-v1/p2p/$WRONG_PEER" "$JOINER_BIND:0" manual-send >"$LOGS/wrong-peer" 2>&1 &
-else
-  env WB_PROBE_SECONDS=4 "$PROBE" manual "$CODE" "/ip4/$JOIN_ADDR/udp/$PORT/quic-v1/p2p/$WRONG_PEER" "$JOINER_BIND:0" manual-send >"$LOGS/wrong-peer" 2>&1 &
-fi
-WRONG_PID=$!
-PIDS+=("$WRONG_PID")
+start_process 1 wrong-peer env WB_PROBE_SECONDS=4 "$PROBE" manual "$CODE" \
+  "/ip4/$JOIN_ADDR/udp/$PORT/quic-v1/p2p/$WRONG_PEER" "$JOINER_BIND:0" manual-send
+WRONG_PID=$LAST_PID
 wait "$WRONG_PID"
 if grep -Eq '^PeerUp |^Received ' "$LOGS/wrong-peer"; then
   echo "wrong /p2p identity produced a successful join; logs: $LOGS" >&2

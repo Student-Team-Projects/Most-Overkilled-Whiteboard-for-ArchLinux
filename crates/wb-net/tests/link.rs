@@ -2,6 +2,7 @@
 
 use crate::support::config::{LINK_TIMEOUT, LOCAL_LISTEN, OTHER, OURS, OVERHEAD};
 use crate::support::link::{TestEnvelope, TestLink as Link, TestLinkPair};
+use crate::support::raw_link::{read_frame, write_frame};
 use wb_core::PeerId;
 use wb_net::config::{MAGIC, MAX_DATAGRAM, VERSION};
 use wb_net::{BoardMsg, Body, Packet, Reason};
@@ -98,10 +99,7 @@ async fn malformed_envelopes_count_each_t26_reason_and_keep_stream_up() {
 
 #[tokio::test]
 async fn peer_id_is_first_eight_sha256_bytes_big_endian_of_libp2p_peer_id() {
-    use crate::support::{
-        config::{EMPTY_ENVELOPE_PREFIX, MAPPED_IDENTITY},
-        raw_link::RawPeer,
-    };
+    use crate::support::{config::MAPPED_IDENTITY, raw_link::RawPeer};
     let mut raw = RawPeer::new().await;
     let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
     link.connect(raw.addr).unwrap();
@@ -110,10 +108,7 @@ async fn peer_id_is_first_eight_sha256_bytes_big_endian_of_libp2p_peer_id() {
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
             result = async {
-                use futures::AsyncWriteExt;
-                stream.write_all(&EMPTY_ENVELOPE_PREFIX).await.unwrap();
-                stream.write_all(&bytes).await.unwrap();
-                stream.flush().await.unwrap();
+                write_frame(&mut stream, &bytes).await;
                 std::future::pending::<()>().await;
             } => result,
             event = link.next_event() => assert_eq!(event, LinkEvent::Received(MAPPED_IDENTITY, bytes.clone())),
@@ -170,7 +165,6 @@ async fn reconnect_emits_down_then_up_and_never_replays_old_queue() {
         config::{AFTER_RECONNECT, DISCARDED, MAPPED_IDENTITY, RECONNECT_AT},
         raw_link::RawPeer,
     };
-    use futures::AsyncReadExt;
     let mut raw = RawPeer::new().await;
     let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
     link.connect(raw.addr).unwrap();
@@ -198,13 +192,7 @@ async fn reconnect_emits_down_then_up_and_never_replays_old_queue() {
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
             event = link.next_event() => panic!("unexpected reconnect event: {event:?}"),
-            received = async {
-                let mut prefix = [0; size_of::<u16>()];
-                new_stream.read_exact(&mut prefix).await.unwrap();
-                let mut bytes = vec![0; usize::from(u16::from_be_bytes(prefix))];
-                new_stream.read_exact(&mut bytes).await.unwrap();
-                bytes
-            } => assert_eq!(received, expected, "old stream's queued envelope was replayed"),
+            received = read_frame(&mut new_stream) => assert_eq!(received, expected, "old stream's queued envelope was replayed"),
         }
     })
     .await
@@ -217,8 +205,6 @@ async fn stale_outbound_failure_cannot_expire_live_inbound_recovery() {
         config::{MAPPED_IDENTITY, RECONNECT_AT, RECOVERED_CONTACT, RECOVERED_EXPIRY},
         raw_link::{DialProbe, RawPeer},
     };
-    use futures::{AsyncReadExt, AsyncWriteExt};
-
     let mut raw = RawPeer::new().await;
     let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
     link.connect(raw.addr).unwrap();
@@ -243,14 +229,7 @@ async fn stale_outbound_failure_cannot_expire_live_inbound_recovery() {
     link.tick(RECOVERED_CONTACT);
     let fresh = TestEnvelope::new(vec![]).into_bytes();
     tokio::time::timeout(LINK_TIMEOUT, async {
-        let send = async {
-            stream
-                .write_all(&crate::support::config::EMPTY_ENVELOPE_PREFIX)
-                .await
-                .unwrap();
-            stream.write_all(&fresh).await.unwrap();
-            stream.flush().await.unwrap();
-        };
+        let send = write_frame(&mut stream, &fresh);
         let ((), event) = tokio::join!(send, link.next_event());
         assert_eq!(event, LinkEvent::Received(MAPPED_IDENTITY, fresh.clone()));
     })
@@ -266,13 +245,7 @@ async fn stale_outbound_failure_cannot_expire_live_inbound_recovery() {
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
             event = link.next_event() => panic!("live stream went down: {event:?}"),
-            result = async {
-                let mut prefix = [0; size_of::<u16>()];
-                stream.read_exact(&mut prefix).await.unwrap();
-                let mut bytes = vec![0; usize::from(u16::from_be_bytes(prefix))];
-                stream.read_exact(&mut bytes).await.unwrap();
-                bytes
-            } => assert_eq!(result, fresh),
+            result = read_frame(&mut stream) => assert_eq!(result, fresh),
         }
     })
     .await
@@ -285,7 +258,6 @@ async fn adapter_obeys_capped_backoff_then_recovers_without_replaying_old_queue(
         config::{ADAPTER_RETRIES, AFTER_RECONNECT, DISCARDED, MAPPED_IDENTITY},
         raw_link::{DialProbe, RawPeer},
     };
-    use futures::AsyncReadExt;
     let mut raw = RawPeer::new().await;
     let mut link = Link::new(OURS, LOCAL_LISTEN).await.unwrap();
     link.connect(raw.addr).unwrap();
@@ -318,13 +290,7 @@ async fn adapter_obeys_capped_backoff_then_recovers_without_replaying_old_queue(
     tokio::time::timeout(LINK_TIMEOUT, async {
         tokio::select! {
             event = link.next_event() => panic!("unexpected recovery event: {event:?}"),
-            received = async {
-                let mut prefix = [0; size_of::<u16>()];
-                stream.read_exact(&mut prefix).await.unwrap();
-                let mut bytes = vec![0; usize::from(u16::from_be_bytes(prefix))];
-                stream.read_exact(&mut bytes).await.unwrap();
-                bytes
-            } => assert_eq!(received, expected, "old stream's queued envelope was replayed"),
+            received = read_frame(&mut stream) => assert_eq!(received, expected, "old stream's queued envelope was replayed"),
         }
     })
     .await

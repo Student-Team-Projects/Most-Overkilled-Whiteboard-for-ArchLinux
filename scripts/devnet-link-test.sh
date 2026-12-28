@@ -5,18 +5,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-D="$ROOT/scripts/devnet.sh"
-PROBE="$ROOT/target/debug/examples/link_probe"
-MODE=${1:-devnet}
+source "$ROOT/scripts/support/transport.sh"
+transport_init wb-link "$@"
 BASE_PORT=${WB_LINK_PORT_BASE:-47070}
 [[ "$BASE_PORT" =~ ^[1-9][0-9]{0,4}$ ]] && ((BASE_PORT <= 65533)) || { echo 'WB_LINK_PORT_BASE must be 1..65533' >&2; exit 2; }
 FRAME_PORT=$BASE_PORT
 CYCLE_PORT=$((BASE_PORT + 1))
 FORGET_PORT=$((BASE_PORT + 2))
-[[ "$MODE" == devnet || "$MODE" == --localhost ]] || { echo 'usage: devnet-link-test.sh [--localhost]' >&2; exit 2; }
-LOGS=$(mktemp -d "${TMPDIR:-/tmp}/wb-link.XXXXXX")
-PIDS=()
-NETNS=0
 pass=0 fail=0
 SELF=$$
 cleanup() {
@@ -47,27 +42,13 @@ check() {
   if "$@"; then echo "PASS  $label"; pass=$((pass + 1));
   else echo "FAIL  $label (logs: $LOGS)"; fail=$((fail + 1)); fi
 }
-wait_for() {
-  local file=$1 pattern=$2 deadline=$((SECONDS + $3))
-  until grep -Eq "$pattern" "$file" 2>/dev/null; do
-    ((SECONDS < deadline)) || { echo "timed out: $pattern in $file" >&2; return 1; }
-    sleep 0.1
-  done
-}
+
 start() {
   local ns=$1 log=$2 seconds=$3
   shift 3
-  if [[ "$MODE" == devnet ]]; then
-    "$D" run "$ns" env WB_PROBE_SECONDS="$seconds" \
-      WB_PROBE_QUEUE_TRIGGER="$LOGS/queue-$ns" WB_PROBE_RECONNECT_TRIGGER="$LOGS/redial-$ns" \
-      "$PROBE" "$@" >"$LOGS/$log" 2>&1 &
-  else
-    env WB_PROBE_SECONDS="$seconds" \
-      WB_PROBE_QUEUE_TRIGGER="$LOGS/queue-$ns" WB_PROBE_RECONNECT_TRIGGER="$LOGS/redial-$ns" \
-      "$PROBE" "$@" >"$LOGS/$log" 2>&1 &
-  fi
-  LAST_PID=$!
-  PIDS+=("$LAST_PID")
+  start_process "$ns" "$log" env WB_PROBE_SECONDS="$seconds" \
+    WB_PROBE_QUEUE_TRIGGER="$LOGS/queue-$ns" WB_PROBE_RECONNECT_TRIGGER="$LOGS/redial-$ns" \
+    "$PROBE" "$@"
 }
 # Only the fixed eth0 state transition needs privilege in this scenario.
 set_link() {
