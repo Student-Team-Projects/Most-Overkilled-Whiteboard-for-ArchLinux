@@ -18,11 +18,11 @@ Status: accepted · 2026-12-28 · supersedes ADR 0024 · amends ADR 0004, 0018, 
   `From` conversions between `Rgba` and `Color32` are removed. This repeals the 2026-11-11
   exception recorded in ADR 0024.
 - **Cache:** one `DecodeAll` cache in the backend serves both eraser and renderer.
-- **Save and PDF:** run in the backend; the frontend presents dialogs. The file format remains
-  open under G07 (#7).
+- **Save and PDF:** run in the backend; the frontend presents dialogs. The file format is
+  ADR 0042.
 - **Concrete types:** `Backend` is a struct, following ADR 0038.
 - **Binaries:** `wb` belongs to launcher `wb-app`; `wb-sim` belongs to `wb-backend`.
 - **Delivery:** one PR with many small commits, an explicit exception to the PR size norm in
   `docs/team.md`; the whole team reads it.
-- **Not decided:** file format, full launcher scope beyond starting the program (including icon),
+- **Not decided:** full launcher scope beyond starting the program (including icon),
   and non-blocking network-thread startup or shutdown.

@@ -49,5 +49,5 @@ flowchart TD
 | page `n` geometry: landscape A4, 842 × 595 pt, 1 pt = 16 world units, 16 pt gap, 14 pt printable inset | ADR 0027 · ADR 0014 |
 | strokes end at the page edge; renderer and PDF clip to the page | ADR 0027 |
 | vector PDF via `pdf-writer`; checkboxes, non-empty pages pre-checked | ADR 0027 |
-| board mode `Stacked` / `Infinite` fixed at creation; MVP only `Stacked` | ADR 0027 · file header open (G07) |
+| board mode `Stacked` / `Infinite` fixed at creation; MVP only `Stacked` | ADR 0027 · not stored in the board file (ADR 0042) |
 | colours in the PDF | `Stroke` colour; opacity open (ADR 0028, proposed) |
