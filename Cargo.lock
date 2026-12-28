@@ -5836,6 +5836,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wb-app"
+version = "0.1.0"
+dependencies = [
+ "toml",
+ "tracing-subscriber",
+ "wb-frontend",
+]
+
+[[package]]
 name = "wb-backend"
 version = "0.1.0"
 dependencies = [
@@ -5868,7 +5877,6 @@ dependencies = [
  "eframe",
  "egui",
  "proptest",
- "tracing-subscriber",
  "wb-backend",
  "wb-core",
 ]

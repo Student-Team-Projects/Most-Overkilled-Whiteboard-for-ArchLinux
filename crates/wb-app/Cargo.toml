@@ -1,0 +1,26 @@
+[package]
+name = "wb-app"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+autotests = false
+
+[[bin]]
+name = "wb"
+path = "src/main.rs"
+
+[dependencies]
+wb-frontend.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+toml.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

@@ -3,11 +3,6 @@
 use egui::{Color32, Stroke, Vec2};
 use wb_core::Rgba;
 
-/// What `--logs` prints when `RUST_LOG` is not set: info level and up, our net thread at debug,
-/// without the graphics backend's start-up probing (wgpu reports every missing Vulkan driver as
-/// an error before it falls back).
-pub const DEFAULT_LOG_FILTER: &str = "info,wb_backend=debug,wgpu_hal=off,wgpu_core=warn";
-
 /// World units in one screen pixel at zoom 1 (ADR 0014).
 pub const WORLD_UNITS_PER_PIXEL: u16 = 16;
 

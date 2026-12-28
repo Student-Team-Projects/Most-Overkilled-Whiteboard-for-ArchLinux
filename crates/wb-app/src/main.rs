@@ -1,7 +1,9 @@
 //! Opens the whiteboard window, with optional stderr logs.
 
+use crate::config::DEFAULT_LOG_FILTER;
 use tracing_subscriber::EnvFilter;
-use wb_frontend::config::DEFAULT_LOG_FILTER;
+
+mod config;
 
 /// With `--logs` among the arguments, prints the logs of every crate, libp2p's too, to stderr.
 fn print_logs_if_asked() {
