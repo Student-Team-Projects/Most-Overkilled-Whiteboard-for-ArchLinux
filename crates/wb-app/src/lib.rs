@@ -3,6 +3,7 @@
 
 pub mod bootstrap;
 pub mod camera;
+mod color;
 pub mod config;
 pub mod controller;
 pub mod eraser_utils;

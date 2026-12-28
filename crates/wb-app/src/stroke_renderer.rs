@@ -1,7 +1,9 @@
 //! The simplest renderer: every visible stroke, every frame.
 
-use egui::{Color32, Painter, Pos2, Stroke};
+use egui::{Painter, Pos2, Stroke};
 use wb_core::{Aabb, Board, Intersects, Rgba, SpatialIndex, StrokeCodec, WorldPos};
+
+use crate::color::to_color32;
 
 use crate::camera::AffineCamera;
 use crate::stroke_cache::DecodeAll;
@@ -26,7 +28,7 @@ impl Naive {
         color: Rgba,
     ) {
         let width = camera.world_length_to_screen(width_in_world_units);
-        let color = Color32::from(color);
+        let color = to_color32(color);
         let on_screen: Vec<Pos2> = points
             .iter()
             .map(|&point| camera.world_to_screen(point))

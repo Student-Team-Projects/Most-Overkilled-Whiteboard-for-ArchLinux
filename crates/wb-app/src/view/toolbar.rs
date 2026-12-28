@@ -8,8 +8,8 @@ use crate::config::{
     NAMED_PRESET_COLORS, PRESET_BUTTON_SIZE, PRESET_STROKE_WIDTHS_PX,
     STROKE_WIDTH_PREVIEW_INSET_PX, TOOL_ICON_SIZE,
 };
-use wb_core::Rgba;
 
+use crate::color::{from_color32, to_color32};
 use crate::controller::Command;
 use crate::tool::{Tool, ToolState};
 
@@ -69,19 +69,19 @@ impl<'a> Toolbar<'a> {
         for (color, name) in NAMED_PRESET_COLORS {
             let (rect, response) = Self::preset_button(ui, self.tools.color == color);
             ui.painter()
-                .circle_filled(rect.center(), COLOR_SWATCH_RADIUS_PX, Color32::from(color));
+                .circle_filled(rect.center(), COLOR_SWATCH_RADIUS_PX, to_color32(color));
             ui.painter()
                 .circle_stroke(rect.center(), COLOR_SWATCH_RADIUS_PX, COLOR_SWATCH_OUTLINE);
             if response.on_hover_text(name).clicked() {
                 self.commands.push(Command::SelectColor(color));
             }
         }
-        let mut any_color = Color32::from(self.tools.color);
+        let mut any_color = to_color32(self.tools.color);
         let any_color_button =
             color_picker::color_edit_button_srgba(ui, &mut any_color, Alpha::Opaque);
         if any_color_button.on_hover_text("Any colour").changed() {
             self.commands
-                .push(Command::SelectColor(Rgba::from(any_color)));
+                .push(Command::SelectColor(from_color32(any_color)));
         }
     }
 
