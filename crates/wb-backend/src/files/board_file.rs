@@ -139,14 +139,11 @@ impl BoardFile {
             Err(_) if !path.is_symlink() => path.to_owned(),
             target => target?,
         };
-        let old = fs::metadata(path).ok().map(|old| old.permissions());
-        let new = || Permissions::from_mode(NEW_FILE_MODE);
         let mut file = tempfile::Builder::new()
-            .permissions(old.clone().unwrap_or_else(new))
+            .permissions(Permissions::from_mode(NEW_FILE_MODE))
             .tempfile_in(path.parent().unwrap_or(path))?;
-        if let Some(old) = old {
-            // The umask may have taken some away.
-            file.as_file().set_permissions(old)?;
+        if let Ok(old) = fs::metadata(path) {
+            file.as_file().set_permissions(old.permissions())?;
         }
         file.write_all(&bytes)?;
         file.as_file().sync_all()?;

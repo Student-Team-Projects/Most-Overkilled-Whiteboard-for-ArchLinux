@@ -24,8 +24,9 @@ computed from the points.
 
 A file is at most 16 MiB and holds at most 1000 pages; no stroke reaches below the last of them.
 
-Save leaves out strokes that Open would refuse and pages past the limit (guarantee 4). Only a faulty
-peer can send them, and undecodable strokes are never drawn anyway. A picture over 16 MiB is not
+Save leaves out strokes that Open would refuse and pages past the limit (guarantee 4). Strokes
+that do not decode come only from a faulty peer and are never drawn. Pages past the limit need 1000
+presses of Add page or an add-page op no app sends; what is drawn there is not saved. A picture over 16 MiB is not
 saved: Save reports it.
 
 The file name is the board's name; the extension is `.wb`. The version changes with every change to
@@ -47,6 +48,7 @@ the body or to the stroke codec. It is independent of the wire version.
    most one byte past the size limit.
 5. A failed save leaves an existing file at that path unchanged. Through a symlink, Save replaces the
    file the link points to; a link to nothing is refused and kept.
+
 ## Not guaranteed
 
 - Rejoining the old session, stroke ids, authorship or erased strokes.

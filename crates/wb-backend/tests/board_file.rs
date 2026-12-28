@@ -220,6 +220,9 @@ fn a_file_over_the_size_limit_is_refused_before_it_is_read_whole() {
         .set_len(u64::try_from(BOARD_FILE_MAX_BYTES).unwrap() * 4)
         .unwrap();
     assert_eq!(BoardFile::read(&video), Err(BoardFileError::NotABoardFile));
+    // Endless: reading it whole would never return.
+    let endless = BoardFile::read(Path::new("/dev/zero"));
+    assert_eq!(endless, Err(BoardFileError::NotABoardFile));
 }
 
 #[test]
