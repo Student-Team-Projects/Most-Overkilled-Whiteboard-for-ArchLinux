@@ -12,5 +12,4 @@ Status: proposed · 2026-12-28 · T54 (#157)
 - **Why:** pacman tracks the files, so uninstalling needs no script of ours; the same `PKGBUILD`
   can go to the AUR unchanged except for its `source`.
 - **Consequences:** `makepkg`'s LTO is off (`options=(!lto)`), because `ring` does not link with
-  C LTO flags. When T53 moves the binary to the launcher crate, the `PKGBUILD`'s `-p wb-app` changes
-  with it.
+  C LTO flags. The package builds the launcher crate's binary (`-p wb-app --bin wb`, ADR 0039).
