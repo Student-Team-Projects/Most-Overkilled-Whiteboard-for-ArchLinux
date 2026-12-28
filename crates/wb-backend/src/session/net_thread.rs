@@ -32,6 +32,9 @@ pub enum NetCommand {
     /// Send an op made on this peer to every connected peer, and to every peer that connects
     /// later.
     Publish(Op),
+    /// `Publish` each of these ops. However many there are, they take the room of one command, so
+    /// a board opened from a file does not hold up edits.
+    PublishAll(Vec<Op>),
 }
 
 /// What the network thread tells the app.
@@ -461,17 +464,21 @@ fn run_command(
             }
             failure
         }
-        NetCommand::Publish(op) => {
-            log::debug!("publishing a local {}", op_kind(&op));
-            sync.publish(&op)
-                .err()
-                .map(|error| format!("op not sent: {error}"))
-        }
+        NetCommand::Publish(op) => publish(sync, &op),
+        NetCommand::PublishAll(ops) => ops.iter().filter_map(|op| publish(sync, op)).last(),
     };
     if let Some(failure) = &failure {
         log::warn!("{failure}");
     }
     failure.map(NetEvent::Failed)
+}
+
+/// Hands `op` to the sync; returns why it cannot be sent.
+fn publish(sync: &mut BoardSync, op: &Op) -> Option<String> {
+    log::debug!("publishing a local {}", op_kind(op));
+    sync.publish(op)
+        .err()
+        .map(|error| format!("op not sent: {error}"))
 }
 
 /// Publishes and looks up `joined` again while no peer of the board is connected: the first try

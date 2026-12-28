@@ -36,12 +36,13 @@ pub struct Pair {
 impl Pair {
     /// Opens both clients and polls until each reports the other.
     pub fn joined() -> Self {
-        let mut alice = Backend::open_with(
-            StartChoice::new_board(SYNC_CODE).unwrap(),
-            NET_LISTEN,
-            Dht::default(),
-            || {},
-        );
+        Self::joined_to(StartChoice::new_board(SYNC_CODE).unwrap())
+    }
+
+    /// Like `joined`, with Alice's board started by `choice`.
+    pub fn joined_to(choice: StartChoice) -> Self {
+        let code = choice.session_code().clone();
+        let mut alice = Backend::open_with(choice, NET_LISTEN, Dht::default(), || {});
         let deadline = Instant::now() + NET_SYNC_WAIT;
         let address = loop {
             alice.poll();
@@ -52,7 +53,7 @@ impl Pair {
             std::thread::sleep(NET_POLL);
         };
         let bob = Backend::open_with(
-            StartChoice::join(SYNC_CODE, &address.to_string()).unwrap(),
+            StartChoice::join(code.as_str(), &address.to_string()).unwrap(),
             NET_LISTEN,
             Dht::default(),
             || {},

@@ -91,6 +91,26 @@ pub const DHT_OTHER_CODE: &str = "test-dht-other";
 /// Time to observe the absence of an unpublished operation on a joined peer.
 pub const FACADE_UNPUBLISHED_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
+/// A board file with two pages and one `RED` dot, `WIDTH` wide, at the origin, written out by hand
+/// from `docs/contracts/file-format.md`.
+pub const DOT_FILE: [u8; 18] = [
+    b'W', b'B', b'F', b'L', // magic
+    1,    // version
+    2,    // pages
+    1,    // one stroke
+    220, 40, 40, 255, // colour
+    16,  // width
+    5, 0, 0, 1, 0, 0, // five bytes of points: the origin, then one offset
+];
+/// The point test dots are drawn at.
+pub const ORIGIN: wb_core::WorldPos = wb_core::WorldPos::new(0, 0);
+/// Where the version byte is in a board file.
+pub const FILE_VERSION_AT: usize = 4;
+/// Where the length of the points is in `DOT_FILE`.
+pub const DOT_POINTS_AT: usize = 12;
+/// Strokes in a board file far too big for the network thread's queue and outbox together.
+pub const LARGE_FILE_STROKES: i64 = 1_000;
+
 /// Colour of the first stroke in PDF export tests.
 pub const PDF_RED: Rgba = Rgba([255, 0, 51, 255]);
 /// Colour of the second stroke in PDF export tests.
