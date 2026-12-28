@@ -68,7 +68,7 @@ pub struct SessionStatus<'a> {
 ///
 /// Edits apply immediately to this board. `publish` sends local operations only after the frame
 /// has finished input and paint. A bounded frame budget prevents one frame from overfilling the
-/// network outbox. Opening and dropping the backend may block; its other calls do not block.
+/// network outbox. Opening, saving and dropping the backend may block; its other calls do not.
 #[derive(Debug)]
 pub struct Backend {
     board: SimpleLocalBoard,
@@ -305,7 +305,7 @@ impl Backend {
     }
 
     /// Writes the visible picture to a board file at `path`, replacing any file there. Blocks
-    /// until it is on disk.
+    /// until it is written.
     ///
     /// # Errors
     /// The I/O error; a file already at `path` is then unchanged.

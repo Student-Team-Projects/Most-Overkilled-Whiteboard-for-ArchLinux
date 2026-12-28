@@ -1,21 +1,22 @@
 //! Saving a board to a file and opening the file as a new session.
 
 use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use proptest::prelude::*;
 use wb_backend::EditOutcome;
 use wb_backend::board::local_board::SimpleLocalBoard;
-use wb_backend::config::{BOARD_FILE_VERSION, NET_OUTBOX_LIMIT};
+use wb_backend::config::{BOARD_FILE_VERSION, NET_OUTBOX_LIMIT, PIECE_BUDGET_BYTES};
 use wb_backend::files::{BoardFile, BoardFileError};
 use wb_backend::session::{StartChoice, StartError};
 use wb_core::{Aabb, Board, EncodedPoints, Op, WorldPos};
 
-use crate::support::backend::Pair;
+use crate::support::backend::{LongStroke, Pair};
 use crate::support::board_file::{Dir, Picture, apply, edits, offline, open, oversize_points};
 use crate::support::config::{
-    BOB, COLOR, DOT_FILE, DOT_POINTS_AT, FILE_VERSION_AT, JUNK_LEN, LARGE_FILE_STROKES, REACH, RED,
-    WIDTH,
+    BOB, COLOR, DOT_FILE, DOT_POINTS_AT, FILE_VERSION_AT, JUNK_LEN, LARGE_FILE_STROKES,
+    LONG_STROKE_POINTS, REACH, RED, WIDTH,
 };
 use crate::support::stroke_cache::numbered_stroke;
 
@@ -172,6 +173,26 @@ fn a_file_with_a_stroke_too_big_to_send_is_damaged() {
 }
 
 #[test]
+fn a_long_stroke_with_pieces_of_exactly_the_limit_is_kept_whole() {
+    let mut saved = offline();
+    let stroke = LongStroke::new(LONG_STROKE_POINTS);
+    assert_eq!(
+        saved.add_stroke(&stroke.points, RED, WIDTH),
+        EditOutcome::Done
+    );
+    assert!(
+        saved
+            .board()
+            .visible()
+            .any(|s| s.points.0.len() == PIECE_BUDGET_BYTES)
+    );
+    let dir = Dir::new();
+    saved.save(&dir.path("board.wb")).unwrap();
+    let opened = open(StartChoice::open_file(&dir.path("board.wb")).unwrap());
+    assert_eq!(Picture::of(&opened), Picture::of(&saved));
+}
+
+#[test]
 fn a_missing_file_is_reported_by_the_start_choice() {
     assert_eq!(
         StartChoice::open_file(&Dir::new().path("missing.wb")),
@@ -197,25 +218,40 @@ fn strokes_a_file_could_not_open_with_are_left_out() {
 }
 
 #[test]
-fn saving_replaces_the_file_and_leaves_nothing_else_behind() {
+fn saving_puts_a_new_file_in_place_and_never_writes_into_the_old_one() {
     let dir = Dir::new();
-    let path = dir.file("board.wb", b"an older and longer file than the new one");
+    let path = dir.file("board.wb", &DOT_FILE);
+    // A second name for the old file shows what happened to its contents.
+    let old = dir.path("old.wb");
+    std::fs::hard_link(&path, &old).unwrap();
     offline().save(&path).unwrap();
     assert_eq!(BoardFile::read(&path).unwrap().strokes, []);
-    assert_eq!(dir.file_count(), 1);
+    assert_eq!(std::fs::read(&old).unwrap(), DOT_FILE);
+    assert_eq!(dir.file_count(), 2);
 }
 
 #[test]
-fn saving_over_a_private_file_keeps_it_private() {
-    use std::os::unix::fs::PermissionsExt;
+fn saving_through_a_symlink_replaces_the_file_it_points_to() {
+    let dir = Dir::new();
+    let target = dir.file("target.wb", &DOT_FILE);
+    let link = dir.path("link.wb");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    offline().save(&link).unwrap();
+    assert!(link.is_symlink());
+    assert_eq!(BoardFile::read(&target).unwrap().strokes, []);
+}
+
+#[test]
+fn saving_keeps_the_permissions_of_the_old_file() {
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     let dir = Dir::new();
-    let private = dir.file("private.wb", b"");
-    std::fs::set_permissions(&private, PermissionsExt::from_mode(0o600)).unwrap();
-    offline().save(&private).unwrap();
-    assert_eq!(mode(&private), 0o600);
-
-    // A new file gets the mode any program's new file gets.
+    let path = dir.file("board.wb", b"");
+    // More private, and more open, than the usual umask gives.
+    for kept in [0o600, 0o666] {
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(kept)).unwrap();
+        offline().save(&path).unwrap();
+        assert_eq!(mode(&path), kept);
+    }
     let usual = dir.file("usual", b"");
     offline().save(&dir.path("new.wb")).unwrap();
     assert_eq!(mode(&dir.path("new.wb")), mode(&usual));

@@ -124,7 +124,7 @@ paths (ADR 0037).
 Each frame calls backend `poll`, retries a waiting frontend stroke, reads status, handles toolbar
 and canvas input, paints from the borrowed view, and finally calls `publish`. The backend reports
 when another frame is needed to retry sends or waiting input. Opening and dropping its network
-thread remain blocking; other facade calls do not block (ADR 0039).
+thread and saving a file are blocking; other facade calls do not block (ADR 0039).
 
 ## Data flow: drawing a stroke
 

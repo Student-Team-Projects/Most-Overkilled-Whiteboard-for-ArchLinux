@@ -8,7 +8,7 @@ Status: accepted · 2026-12-28 · ownership and frame boundary (ADR 0039).
   backend may block. If the thread cannot start, the board remains usable offline and its status
   reports the problem. A choice made from a board file (`file-format.md`) starts a new board with the
   file's picture and hands its operations to the network thread at once, outside the frame's edit room.
-- **Save** the visible picture to a board file. Blocks until the file is on disk.
+- **Save** the visible picture to a board file. Blocks until the file is written.
 - **Poll** at the start of a frame. Apply all remote operations handed over by the network thread,
   update session details, flush pending network sends, and measure the frame's edit room.
 - **Add stroke** as a whole: every encoded piece is added or none is. A caller that receives `Wait`

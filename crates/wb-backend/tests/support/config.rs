@@ -106,5 +106,5 @@ pub const DOT_FILE: [u8; 18] = [
 pub const FILE_VERSION_AT: usize = 4;
 /// Where the length of the points is in `DOT_FILE`.
 pub const DOT_POINTS_AT: usize = 12;
-/// Strokes in a board file too big for the network outbox.
-pub const LARGE_FILE_STROKES: i64 = 300;
+/// Strokes in a board file far too big for the network thread's queue and outbox together.
+pub const LARGE_FILE_STROKES: i64 = 1_000;

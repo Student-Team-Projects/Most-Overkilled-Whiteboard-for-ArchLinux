@@ -28,7 +28,7 @@ pub struct SavedStroke {
     pub color: Rgba,
     /// Width in world units.
     pub width: u32,
-    /// Encoded points, at most `PIECE_BUDGET_BYTES` of them.
+    /// Encoded points, at most `PIECE_BUDGET_BYTES` bytes.
     pub points: EncodedPoints,
     /// The box covering the drawn points; computed, not stored in the file.
     pub bbox: Aabb,
@@ -96,7 +96,7 @@ impl BoardFile {
 
     /// Writes the visible strokes and the page count of `board` to `path`, leaving out strokes
     /// that `read` would refuse. A file already there keeps its permissions, and is replaced only
-    /// once the new one is completely on disk.
+    /// once the new one is completely written.
     ///
     /// # Errors
     /// The I/O error; a file already at `path` is then unchanged.
@@ -111,13 +111,17 @@ impl BoardFile {
         let bytes =
             postcard::to_extend(&(board.page_count(), strokes), bytes).map_err(io::Error::other)?;
 
-        let permissions = fs::metadata(path).map_or_else(
-            |_| Permissions::from_mode(NEW_FILE_MODE),
-            |old| old.permissions(),
-        );
+        // Through a symlink, replace the file it points to, not the link.
+        let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let old = fs::metadata(path).ok().map(|old| old.permissions());
+        let new = || Permissions::from_mode(NEW_FILE_MODE);
         let mut file = tempfile::Builder::new()
-            .permissions(permissions)
+            .permissions(old.clone().unwrap_or_else(new))
             .tempfile_in(path.parent().unwrap_or(path))?;
+        if let Some(old) = old {
+            // The umask may have taken some away.
+            file.as_file().set_permissions(old)?;
+        }
         file.write_all(&bytes)?;
         file.as_file().sync_all()?;
         file.persist(path)?;
