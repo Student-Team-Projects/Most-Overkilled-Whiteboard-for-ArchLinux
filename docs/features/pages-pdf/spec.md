@@ -21,7 +21,7 @@ flowchart LR
     stamp --> op["Op::AddPage { count: page_count + 1 }"]
     op --> apply["Board::apply"]
     apply --> count["page_count = max(1, every AddPage.count, page of every stroke + 1)"]
-    op --> bc["broadcast; anti-entropy resends retained AddPage ops"]
+    op --> bc["BoardSync broadcast; full-log catch-up includes AddPage ops"]
     bc --> peer["peer: Board::apply → same page_count"]
 ```
 

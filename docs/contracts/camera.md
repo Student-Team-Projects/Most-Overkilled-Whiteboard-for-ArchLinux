@@ -1,7 +1,7 @@
 # Contract: `Camera`
 
-Status: agreed 2026-10-20 · a seam trait since ADR 0029 (accepted 2026-11-12) · World ↔ screen transform for pan and zoom. A seam trait with one impl per canvas; `AffineCamera` is the first.
-Format → `README.md` here.
+Status: amended · 2026-12-03 · ADR 0038. Concrete `AffineCamera` transforms world ↔ screen
+for pan and zoom. Extract a trait when a second implementation exists. Format → `README.md` here.
 
 ## Operations
 
