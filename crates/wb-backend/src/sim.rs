@@ -8,8 +8,8 @@ use wb_net::{Chaos, EncodeError, Sim, SimNet, Time};
 
 use crate::board::local_board::SimpleLocalBoard;
 use crate::config::{
-    SIM_AREA, SIM_BOARD, SIM_COLOR, SIM_DRAW_PERCENT, SIM_EDIT_INTERVAL_MS, SIM_ERASE_PERCENT,
-    SIM_ERASE_REACH, SIM_STROKE_WIDTH,
+    SIM_AREA, SIM_BOARD, SIM_COLOR, SIM_DRAW_PERCENT, SIM_EDIT_INTERVAL_MS, SIM_EDIT_STREAM,
+    SIM_ERASE_PERCENT, SIM_ERASE_REACH, SIM_PERCENT, SIM_STROKE_WIDTH,
 };
 use crate::session::board_sync::BoardSync;
 
@@ -65,9 +65,12 @@ impl Simulation {
                 }
             })
             .collect();
+        // Another stream of the same seed, so edits are not tied to the network's fault draws.
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        rng.set_stream(SIM_EDIT_STREAM);
         Self {
             net,
-            rng: ChaCha8Rng::seed_from_u64(seed),
+            rng,
             peers,
             ops_made: 0,
         }
@@ -164,7 +167,7 @@ impl Simulation {
             )
         };
         let (from, to) = (point(), point());
-        let kind = self.rng.random_range(0..100);
+        let kind = self.rng.random_range(0..SIM_PERCENT);
         if kind < SIM_DRAW_PERCENT {
             peer.board
                 .add_stroke(&[from, to], SIM_COLOR, SIM_STROKE_WIDTH)?;

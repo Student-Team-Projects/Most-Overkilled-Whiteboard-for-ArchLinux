@@ -29,8 +29,12 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let seed = arg(&mut args, SIM_DEFAULT_SEED)?;
     let peers = arg(&mut args, SIM_DEFAULT_PEERS)?;
     let edits = arg(&mut args, SIM_DEFAULT_EDITS)?;
+    let loss = arg(&mut args, SIM_DEFAULT_LOSS)?;
+    if !(0.0..=1.0).contains(&loss) {
+        return Err(format!("loss {loss} is not between 0 and 1"));
+    }
     let chaos = Chaos {
-        loss: arg(&mut args, SIM_DEFAULT_LOSS)?,
+        loss,
         duplicate: SIM_DUPLICATE,
         latency: SIM_LATENCY_MS,
         jitter: SIM_JITTER_MS,

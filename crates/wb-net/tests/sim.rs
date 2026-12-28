@@ -212,7 +212,10 @@ fn a_partition_loses_the_messages_still_on_their_way_across_the_cut() {
         ..Chaos::default()
     };
     let (net, mut a, mut b) = pair(SIM_SEED, slow);
+    let mut c = net.join();
+    assert_eq!(drain(&mut b), vec![LinkEvent::PeerUp(c.local_peer_id())]);
     a.send(b.local_peer_id(), &[1]).unwrap();
+    c.send(b.local_peer_id(), &[2]).unwrap();
     net.partition(&[a.local_peer_id()]);
     net.heal();
     net.advance_to(Time(SIM_LATENCY));
@@ -220,9 +223,20 @@ fn a_partition_loses_the_messages_still_on_their_way_across_the_cut() {
         drain(&mut b),
         vec![
             LinkEvent::PeerDown(a.local_peer_id()),
-            LinkEvent::PeerUp(a.local_peer_id())
+            LinkEvent::PeerUp(a.local_peer_id()),
+            LinkEvent::Received(c.local_peer_id(), vec![2]),
         ]
     );
+}
+
+#[test]
+fn a_partition_ignores_ids_that_never_joined() {
+    let (net, mut a, mut b) = pair(SIM_SEED, Chaos::default());
+    net.partition(&[wb_core::PeerId(a.local_peer_id().0 + 2)]);
+    let mut c = net.join();
+    assert_eq!(drain(&mut a), vec![LinkEvent::PeerUp(c.local_peer_id())]);
+    assert_eq!(drain(&mut b), vec![LinkEvent::PeerUp(c.local_peer_id())]);
+    assert_eq!(drain(&mut c).len(), 2);
 }
 
 #[test]

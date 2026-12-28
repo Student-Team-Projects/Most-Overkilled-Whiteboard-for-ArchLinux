@@ -38,6 +38,10 @@ pub const SIM_EDIT_INTERVAL_MS: u64 = 10;
 /// Simulated edits happen in the square from 0 to this many world units on both axes: inside
 /// the first page, and small enough that erases often touch a stroke.
 pub const SIM_AREA: i64 = 4_000;
+/// Random stream of the simulation's edits; the network's faults use stream 0 of the same seed.
+pub const SIM_EDIT_STREAM: u64 = 1;
+/// The whole that the simulated edit shares below are parts of.
+pub const SIM_PERCENT: u32 = 100;
 /// Out of 100 simulated edits, this many draw a stroke.
 pub const SIM_DRAW_PERCENT: u32 = 70;
 /// Out of 100 simulated edits, this many erase around a point; the rest add a page.

@@ -105,7 +105,8 @@ impl SimNet {
         self.0.borrow_mut().chaos = chaos;
     }
 
-    /// Splits the network in two: `side` and everyone else. Replaces any earlier partition.
+    /// Splits the network in two: `side` and everyone else. Replaces any earlier partition; ids
+    /// that never joined are ignored.
     ///
     /// Two peers that end up on different sides get a `PeerDown` for each other, messages still
     /// on their way between them are lost, and sending fails with `Disconnected`. Two peers that
@@ -177,7 +178,8 @@ impl Network {
         }
     }
 
-    fn partition(&mut self, side: BTreeSet<PeerId>) {
+    fn partition(&mut self, mut side: BTreeSet<PeerId>) {
+        side.retain(|peer| self.inboxes.contains_key(peer));
         let before = std::mem::replace(&mut self.cut_off, side);
         let peers: Vec<PeerId> = self.inboxes.keys().copied().collect();
         for &a in &peers {

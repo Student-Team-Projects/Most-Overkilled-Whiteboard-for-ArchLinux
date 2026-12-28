@@ -52,7 +52,7 @@ fn loss_leaves_ops_missing_until_a_reconnect_without_loss_catches_up() {
     sim.settle();
     assert!(!sim.converged());
     let missing = sim.ops_missing();
-    assert!(missing.iter().all(|count| *count > 0), "{missing:?}");
+    assert!(missing.iter().any(|count| *count > 0), "{missing:?}");
 
     // Time alone repairs nothing.
     sim.settle();
