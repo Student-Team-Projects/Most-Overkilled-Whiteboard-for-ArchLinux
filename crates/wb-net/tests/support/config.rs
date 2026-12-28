@@ -5,7 +5,7 @@ use wb_net::Time;
 
 /// Board used by the manual link probe.
 pub const BOARD: BoardId = BoardId([1; 8]);
-/// Manual probe polling interval.
+/// How often the manual probe and the NAT test tick their links.
 pub const POLL: std::time::Duration = std::time::Duration::from_millis(100);
 /// Default manual probe runtime in seconds.
 pub const DEFAULT_SECONDS: u64 = 12;
@@ -95,6 +95,13 @@ pub const BEFORE_FORGET: Time = Time(119_999);
 pub const FORGET_AT: Time = Time(120_000);
 /// Even a much later tick must not retry a forgotten peer.
 pub const AFTER_FORGET: Time = Time(180_000);
+
+/// A documentation-only address (RFC 5737): a peer advertising it cannot be dialed there, as if
+/// it sat behind a NAT.
+pub const UNREACHABLE: std::net::SocketAddr = std::net::SocketAddr::new(
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)),
+    4567,
+);
 
 /// QUIC endpoint fixtures for join parsing (documentation-only IP ranges).
 pub const JOIN_IPV4_SOCKET: &str = "192.0.2.4:4567";

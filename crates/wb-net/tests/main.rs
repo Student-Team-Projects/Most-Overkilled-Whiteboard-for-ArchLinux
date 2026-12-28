@@ -5,6 +5,7 @@ mod envelope;
 mod inbox;
 mod lan;
 mod link;
+mod nat;
 mod reject_log;
 mod rendezvous;
 mod rendezvous_network;

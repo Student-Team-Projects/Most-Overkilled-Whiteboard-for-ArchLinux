@@ -17,6 +17,6 @@ everywhere; later work hardens the MVP and prepares the demos.
 
 ## Cut line
 
-Relay, AutoNAT, DCUtR, and different-network relay proofs remain deferred (ADR 0037). Keep the
+Hole punching across NATs is in (ADR 0044); running our own relay is not. Keep the
 MVP and its hardening ahead of post-MVP performance and distribution work. Open items stay on the
 board (ADR 0011); this roadmap records checkpoints, not a task list.

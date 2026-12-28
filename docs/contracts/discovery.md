@@ -34,7 +34,7 @@ protocol state; adapter lifecycle is surfaced through `Link`.
 
 - A synchronized peer view or a bound on discovery time.
 - Session-code authorization: anyone with the code can join.
-- Reachability through NATs or relay fallback (deferred, ADR 0037).
+- Reachability when no DHT node offers a relay (ADR 0044).
 
 ## Impls
 
@@ -47,4 +47,4 @@ protocol state; adapter lifecycle is surfaced through `Link`.
 
 Dial discovered or manual endpoints directly. Public Amino bootstrap remains available with no
 custom config; custom bootstrap addresses come only from the user's TOML or devnet config.
-Relay, AutoNAT, and DCUtR are deferred (ADR 0037).
+Peers behind NATs are published at a relay address and upgraded to a direct one (ADR 0044).

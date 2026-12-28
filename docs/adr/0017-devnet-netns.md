@@ -3,7 +3,8 @@
 Status: accepted · 2026-10-14
 
 Amended by ADR 0037 (2026-12-03): direct, manual, and LAN proof is required; NAT traversal,
-relay, and DCUtR proof are deferred. Existing NAT topologies remain optional tooling.
+relay, and DCUtR proof are deferred. Amended by ADR 0044 (2026-12-28): the NAT topologies prove
+hole punching and the relay fallback.
 
 - **Context:** the other team's virtual network will be usable late in the semester; we need several
   "devices" with real networking from M1.

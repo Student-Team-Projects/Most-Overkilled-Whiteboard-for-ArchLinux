@@ -3,7 +3,8 @@
 Status: accepted · 2026-11-16 · amends ADR 0003, 0004, 0006, 0019, 0021, 0025, 0031
 
 Amended by ADR 0035 (sync), ADR 0036 (session scoping), and ADR 0037 (direct-connect scope).
-ADR 0034 relay policy is deferred.
+Amended by ADR 0044 (2026-12-28): relay, AutoNAT and DCUtR are in; it replaces ADR 0037, so the
+deferrals below no longer hold.
 
 - **Decision:**
   1. **Seam:** `Link` replaces `Transport`. `send(peer, bytes)` is best-effort and accepts at most

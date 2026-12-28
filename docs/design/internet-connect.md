@@ -1,6 +1,7 @@
 # Design: direct peer connection
 
-Public-DHT rendezvous and manual address join both lead to direct connections (ADR 0032, 0037).
+Public-DHT rendezvous and manual address join lead to direct connections where one is reachable
+(ADR 0032). Peers behind NATs → `docs/features/hole-punching/spec.md` (ADR 0044).
 Overview → `docs/architecture.md` · contracts → `docs/contracts/link.md`, `docs/contracts/discovery.md`.
 
 ```mermaid
@@ -27,4 +28,4 @@ an already forwarded port. Custom bootstrap addresses come only from user TOML o
 | DHT routing | Bootstrap and routing peers alone never qualify; sharing a bootstrap does not share a board session |
 | Envelope | `ForeignBoard` drops and counts messages for another board; it is separate from session scoping |
 | Authorization | Anyone knowing the code can join; discovery scoping is not cryptographic authorization |
-| Deferred | Relay, AutoNAT, DCUtR, and different-network relay proof (ADR 0037) |
+| Relays | A relay carries traffic but never gets a board session (ADR 0044) |

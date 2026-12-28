@@ -27,6 +27,7 @@ Shared words for code, specs and talks. Decisions behind them → `docs/adr/`.
 | **PeerDown** | Link event that reports a peer is no longer considered connected |
 | **PeerUp** | Link event that reports a peer is considered connected |
 | **Printable area** | a page minus a 14 pt margin; the pen draws only inside it (ADR 0027) |
+| **Relay** | a public node that carries traffic between two peers behind NATs, at least until they connect directly (ADR 0044) |
 | **Rendezvous** | Kademlia provider lookup under `SHA-256("wb-rendezvous-v1" || session_code)` (ADR 0032) |
 | **Seam** | a trait with a simple oracle impl and a later fast impl |
 | **Session** | a board currently live on the network (≥ 1 peer has it open) |

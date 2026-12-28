@@ -1,6 +1,6 @@
 # 0036 — Session-scoped peer discovery
 
-Status: accepted · 2026-12-03 · D-050 · amends ADR 0032
+Status: accepted · 2026-12-03 · D-050 · amends ADR 0032 · amended by ADR 0044 (relays never get a session)
 
 - **Decision (D-050):** keep public Amino-DHT rendezvous by session code and manual address join.
   `Link` opens board-protocol sessions only to peers returned as providers for the current session
