@@ -4,15 +4,15 @@
 //! `--logs` prints logs to stderr, filtered by `RUST_LOG` (default: `DEFAULT_LOG_FILTER`).
 
 use tracing_subscriber::EnvFilter;
-use wb_app::config::{
+use wb_backend::{Backend, session::StartChoice};
+use wb_frontend::config::{
     DEFAULT_LOG_FILTER, INITIAL_WINDOW_SIZE, TOOLBAR_WIDTH_PX, TOOLTIP_DELAY_SECONDS,
 };
-use wb_app::controller::PageStackController;
-use wb_app::model::Model;
-use wb_app::start_menu::StartMenu;
-use wb_app::view;
-use wb_app::view::start_menu::MenuAction;
-use wb_backend::{Backend, session::StartChoice};
+use wb_frontend::controller::PageStackController;
+use wb_frontend::model::Model;
+use wb_frontend::start_menu::StartMenu;
+use wb_frontend::view;
+use wb_frontend::view::start_menu::MenuAction;
 
 enum App {
     Menu(StartMenu),

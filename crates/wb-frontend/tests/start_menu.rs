@@ -1,10 +1,10 @@
 //! The start menu: a new board under a random or typed session code, or a join by code with an
 //! optional address.
 
-use wb_app::start_menu::StartMenu;
 use wb_backend::config::{SESSION_CODE_ALPHABET, SESSION_CODE_GROUP_LEN, SESSION_CODE_GROUPS};
 use wb_backend::session::{JoinAddress, JoinError};
 use wb_backend::session::{StartChoice, StartError};
+use wb_frontend::start_menu::StartMenu;
 
 use crate::support::config::{
     JOIN_CODE, JOIN_IPV4, JOIN_IPV4_AS_MULTIADDR, JOIN_MULTIADDR, TYPED_CODE,

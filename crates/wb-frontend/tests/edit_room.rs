@@ -1,11 +1,11 @@
 //! The UI keeps waiting strokes, clears rejected ones, and never queues a refused page.
 
-use wb_app::controller::{Command, PageStackController};
-use wb_app::model::Model;
 use wb_backend::Backend;
 use wb_backend::session::StartChoice;
 use wb_backend::session::net_thread::Dht;
 use wb_core::{Board, WorldPos};
+use wb_frontend::controller::{Command, PageStackController};
+use wb_frontend::model::Model;
 
 use crate::support::config::{FACADE_CODE, FACADE_LISTEN};
 use crate::support::edit_room::{drain_frame, draw_long_stroke, fill_frame, finish_when_room};

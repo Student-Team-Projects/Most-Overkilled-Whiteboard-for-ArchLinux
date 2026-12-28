@@ -1,10 +1,10 @@
 //! Frame admission fixtures for UI-owned waiting input.
 
 use std::time::Instant;
-use wb_app::model::Model;
 use wb_backend::EditOutcome;
 use wb_backend::config::NET_OUTBOX_LIMIT;
 use wb_core::WorldPos;
+use wb_frontend::model::Model;
 
 use super::config::{FACADE_POLL, FACADE_WAIT, LONG_STROKE_POINTS, LONG_STROKE_STEP};
 

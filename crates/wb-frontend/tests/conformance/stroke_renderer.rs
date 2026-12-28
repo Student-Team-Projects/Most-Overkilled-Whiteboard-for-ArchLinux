@@ -1,8 +1,8 @@
 //! Direct tests of the guarantees in `docs/contracts/stroke-renderer.md`.
 
 use egui::Color32;
-use wb_app::stroke_renderer::Naive;
 use wb_core::WorldPos;
+use wb_frontend::stroke_renderer::Naive;
 
 use crate::support::config::{BLUE, FAR_OFF_SCREEN, RED};
 use crate::support::stroke_renderer::Scene;

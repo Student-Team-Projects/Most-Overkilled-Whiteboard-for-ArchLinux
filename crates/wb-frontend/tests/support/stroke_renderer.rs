@@ -1,13 +1,13 @@
 //! A board with its index and cache, painted off screen, for the `Naive` tests.
 
 use egui::{Color32, Context, Pos2, RawInput, Rect, Shape};
-use wb_app::camera::AffineCamera;
-use wb_app::stroke_renderer::Naive;
 use wb_backend::board::DecodeAll;
 use wb_core::{
     Aabb, Board, LinearIndex, Op, Raw, Rgba, SpatialIndex, StrokeCodec, StrokeId, TombstoneBoard,
     WorldPos,
 };
+use wb_frontend::camera::AffineCamera;
+use wb_frontend::stroke_renderer::Naive;
 
 use super::config::{AUTHOR, BUDGET, VIEWPORT, WIDTH};
 

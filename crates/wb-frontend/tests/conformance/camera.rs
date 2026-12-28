@@ -2,9 +2,9 @@
 
 use egui::{Pos2, Vec2};
 use proptest::prelude::*;
-use wb_app::camera::AffineCamera;
-use wb_app::config::{MAX_ZOOM, MIN_ZOOM};
 use wb_core::{Aabb, WorldPos};
+use wb_frontend::camera::AffineCamera;
+use wb_frontend::config::{MAX_ZOOM, MIN_ZOOM};
 
 use crate::support::config::{
     ANCHOR_TOLERANCE_PX, MAX_ZOOM_STEPS, OFFSET_FROM_CENTRE, SCREEN_COORDINATE, VIEWPORT_SIDE,

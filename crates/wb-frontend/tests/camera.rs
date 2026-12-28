@@ -1,10 +1,10 @@
 //! `AffineCamera` behaviour beyond the contract suite.
 
 use egui::{Pos2, Rect};
-use wb_app::camera::AffineCamera;
-use wb_app::config::SPACE_AROUND_PAGE_PX;
 use wb_core::Page;
 use wb_core::WorldPos;
+use wb_frontend::camera::AffineCamera;
+use wb_frontend::config::SPACE_AROUND_PAGE_PX;
 
 use crate::support::config::{
     ANCHOR_TOLERANCE_PX, HEIGHT_LIMITED_VIEWPORT, ONE_WORLD_PIXEL, VIEWPORT,

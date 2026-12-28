@@ -5836,18 +5836,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wb-app"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "egui",
- "proptest",
- "tracing-subscriber",
- "wb-backend",
- "wb-core",
-]
-
-[[package]]
 name = "wb-backend"
 version = "0.1.0"
 dependencies = [
@@ -5871,6 +5859,18 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "xxhash-rust",
+]
+
+[[package]]
+name = "wb-frontend"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "proptest",
+ "tracing-subscriber",
+ "wb-backend",
+ "wb-core",
 ]
 
 [[package]]
