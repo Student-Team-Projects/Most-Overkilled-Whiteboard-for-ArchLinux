@@ -83,29 +83,29 @@ impl ExportDialog {
         Ok(pages)
     }
 
-    /// Writes the chosen pages of `view` as a PDF to `path` and returns whether it was written.
-    /// When the page list is wrong or the file cannot be written, nothing is written and
-    /// [`problem`](Self::problem) says why. When a file is already at `path`, the first export
-    /// writes nothing and only asks to replace it ([`replace_question`](Self::replace_question));
-    /// the next export to the same path replaces it.
-    pub fn export(&mut self, view: BoardView<'_>) -> bool {
+    /// Writes the chosen pages of `view` as a PDF to `path` and returns a message saying how many
+    /// pages went where. Returns `None` when nothing was written: the page list is wrong or the
+    /// file cannot be written, and [`problem`](Self::problem) says why; or a file is already at
+    /// `path`, and the dialog only asks to replace it ([`replace_question`](Self::replace_question)),
+    /// so the next export to the same path replaces it.
+    pub fn export(&mut self, view: BoardView<'_>) -> Option<String> {
         let result = self
             .chosen(view.board.page_count())
             .map_err(|error| error.to_string())
             .and_then(|pages| {
                 if Path::new(&self.path).exists() && !self.asks_to_replace() {
                     self.asked_to_replace = Some(self.path.clone());
-                    return Ok(false);
+                    return Ok(None);
                 }
                 files::write_pdf(view, &pages, Path::new(&self.path))
-                    .map(|()| true)
+                    .map(|()| Some(pages.len()))
                     .map_err(|error| format!("Cannot write {}: {error}", self.path))
             });
-        if result == Ok(true) {
-            self.asked_to_replace = None;
-        }
         self.problem = result.as_ref().err().cloned();
-        result == Ok(true)
+        let written = result.ok().flatten()?;
+        self.asked_to_replace = None;
+        let pages = if written == 1 { "page" } else { "pages" };
+        Some(format!("Exported {written} {pages} to {}", self.path))
     }
 
     /// Whether the dialog waits for the user to confirm replacing the file at `path`: the last

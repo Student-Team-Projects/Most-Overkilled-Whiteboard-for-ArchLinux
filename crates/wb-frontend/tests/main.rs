@@ -5,5 +5,6 @@ mod conformance;
 mod controller;
 mod edit_room;
 mod export_dialog;
+mod notices;
 mod start_menu;
 mod support;

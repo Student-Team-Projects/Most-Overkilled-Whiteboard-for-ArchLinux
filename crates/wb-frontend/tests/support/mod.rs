@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod export_dialog;
+pub mod notices;
 pub mod stroke_renderer;
 
 pub mod edit_room;

@@ -13,6 +13,7 @@ at the end, and export the pages you pick to a vector PDF. Decision → ADR 0027
 - "Export PDF" opens a dialog with a field of pages to export, such as `1, 3-5` (ranges include
   both ends); blank means every page. The PDF holds those pages, top to bottom, as sharp vector
   strokes. Exporting over an existing file asks once before replacing it.
+  A notice says how many pages went to which file; a failure stays in the dialog with its reason.
 
 ## Pages on the board
 

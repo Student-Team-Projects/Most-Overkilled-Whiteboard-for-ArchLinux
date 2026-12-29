@@ -106,7 +106,10 @@ fn export_writes_the_chosen_pages_to_the_typed_path() {
     let mut dialog = ExportDialog::new(path.display().to_string());
     "2".clone_into(&mut dialog.pages);
 
-    assert!(dialog.export(backend.view()));
+    assert_eq!(
+        dialog.export(backend.view()),
+        Some(format!("Exported 1 page to {}", path.display()))
+    );
 
     let written = std::fs::read(&path).expect("written");
     let _ = std::fs::remove_file(&path);
@@ -118,13 +121,28 @@ fn export_writes_the_chosen_pages_to_the_typed_path() {
 }
 
 #[test]
+fn the_export_message_counts_every_page_written() {
+    let mut backend = backend_with_pages(3);
+    let path = temp_pdf("dialog-export-all");
+    let mut dialog = ExportDialog::new(path.display().to_string());
+
+    let message = dialog.export(backend.view());
+
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        message,
+        Some(format!("Exported 3 pages to {}", path.display()))
+    );
+}
+
+#[test]
 fn export_of_a_wrong_page_list_writes_nothing_and_says_why() {
     let mut backend = backend_with_pages(2);
     let path = temp_pdf("dialog-wrong-pages");
     let mut dialog = ExportDialog::new(path.display().to_string());
     "3".clone_into(&mut dialog.pages);
 
-    assert!(!dialog.export(backend.view()));
+    assert_eq!(dialog.export(backend.view()), None);
 
     assert!(!path.exists());
     let expected = PageListError::NoSuchPage { page: 3, count: 2 }.to_string();
@@ -139,7 +157,7 @@ fn export_to_a_path_it_cannot_write_says_why() {
         .join("board.pdf");
     let mut dialog = ExportDialog::new(path.display().to_string());
 
-    assert!(!dialog.export(backend.view()));
+    assert_eq!(dialog.export(backend.view()), None);
 
     assert!(dialog.problem().is_some());
 }
@@ -151,7 +169,7 @@ fn export_over_an_existing_file_asks_once_then_replaces_it() {
     std::fs::write(&path, b"old").expect("old file");
     let mut dialog = ExportDialog::new(path.display().to_string());
 
-    assert!(!dialog.export(backend.view()));
+    assert_eq!(dialog.export(backend.view()), None);
     let kept = std::fs::read(&path).expect("readable");
     let asked = dialog.asks_to_replace();
     let question = dialog.replace_question();
@@ -170,7 +188,10 @@ fn export_over_an_existing_file_asks_once_then_replaces_it() {
             path.display()
         ))
     );
-    assert!(replaced);
+    assert_eq!(
+        replaced,
+        Some(format!("Exported 1 page to {}", path.display()))
+    );
     assert_eq!(
         written,
         wb_backend::files::pdf(backend.view(), &BTreeSet::from([Page(0)]))
@@ -188,7 +209,7 @@ fn a_changed_path_is_asked_about_again() {
     }
     let mut dialog = ExportDialog::new(first.display().to_string());
 
-    assert!(!dialog.export(backend.view()));
+    assert_eq!(dialog.export(backend.view()), None);
     second.display().to_string().clone_into(&mut dialog.path);
     let asks_after_the_change = dialog.asks_to_replace();
     let question_after_the_change = dialog.replace_question();
@@ -200,7 +221,7 @@ fn a_changed_path_is_asked_about_again() {
 
     assert!(!asks_after_the_change);
     assert_eq!(question_after_the_change, None);
-    assert!(!exported);
+    assert_eq!(exported, None);
     assert!(dialog.asks_to_replace());
     assert_eq!(kept, b"old");
 }
@@ -213,7 +234,7 @@ fn a_wrong_page_list_is_reported_before_asking_to_replace() {
     let mut dialog = ExportDialog::new(path.display().to_string());
     "2".clone_into(&mut dialog.pages);
 
-    assert!(!dialog.export(backend.view()));
+    assert_eq!(dialog.export(backend.view()), None);
     let _ = std::fs::remove_file(&path);
 
     assert!(!dialog.asks_to_replace());
