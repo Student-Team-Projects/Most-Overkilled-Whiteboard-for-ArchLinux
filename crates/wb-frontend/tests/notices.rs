@@ -61,15 +61,21 @@ fn only_the_newest_peer_change_is_shown() {
 }
 
 #[test]
-fn losing_every_peer_is_an_error_until_a_peer_comes_back() {
+fn the_last_peers_leaving_says_nobody_is_connected_until_a_peer_comes_back() {
     let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
     notices.observe(2, None, 1.0);
     notices.observe(0, None, 2.0);
     assert_eq!(
         texts(&notices),
-        vec![error("Connection lost: no peers connected")]
+        vec![info("2 peers left: no peers connected")]
     );
     notices.observe(1, None, 3.0);
+    notices.observe(0, None, 4.0);
+    assert_eq!(
+        texts(&notices),
+        vec![info("1 peer left: no peers connected")]
+    );
+    notices.observe(1, None, 5.0);
     assert_eq!(texts(&notices), vec![info("Connected: 1 peer")]);
 }
 
@@ -142,6 +148,24 @@ fn a_join_that_failed_never_says_still_looking() {
     notices.observe(0, None, JOIN_QUIET_SECONDS + 1.0);
     assert!(!texts(&notices).contains(&still_looking()));
     assert_eq!(notices.still_looking_in(JOIN_QUIET_SECONDS + 1.0), None);
+}
+
+#[test]
+fn a_failed_join_shows_only_its_problem() {
+    let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
+    notices.observe(0, Some("cannot join: no route"), 1.0);
+    assert_eq!(texts(&notices), vec![error("cannot join: no route")]);
+}
+
+#[test]
+fn a_problem_on_a_connected_session_keeps_the_connection_notice() {
+    let mut notices = Notices::for_session(FACADE_CODE, true, 0.0);
+    notices.observe(1, None, 1.0);
+    notices.observe(1, Some("op not sent: closed"), 2.0);
+    assert_eq!(
+        texts(&notices),
+        vec![info("Connected: 1 peer"), error("op not sent: closed")]
+    );
 }
 
 #[test]

@@ -92,3 +92,5 @@ pub const PDF_FILE_NAME_PREFIX: &str = "whiteboard-";
 pub const JOIN_QUIET_SECONDS: f64 = 20.0;
 /// Space between the notices and the bottom-right corner of the window, in screen pixels.
 pub const NOTICE_MARGIN_PX: f32 = 12.0;
+/// Widest a notice's text runs before it wraps onto the next line, in screen pixels.
+pub const NOTICE_TEXT_WIDTH_PX: f32 = 360.0;

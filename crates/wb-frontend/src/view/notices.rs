@@ -1,12 +1,12 @@
 //! The notices in the bottom-right corner of the window, over the board.
 
-use egui::{Align2, Area, Button, Frame, Id, Order, Vec2};
+use egui::{Align2, Area, Button, Frame, Id, Label, Order, RichText, Vec2};
 
-use crate::config::NOTICE_MARGIN_PX;
+use crate::config::{NOTICE_MARGIN_PX, NOTICE_TEXT_WIDTH_PX};
 use crate::notices::{Notice, NoticeKind, Topic};
 
-/// Shows `notices` oldest on top, one framed line each with a close button, errors in the error
-/// colour; returns the topic whose close button was clicked.
+/// Shows `notices` oldest on top, each framed with a close button, errors in the error colour;
+/// text longer than [`NOTICE_TEXT_WIDTH_PX`] wraps. Returns the topic whose close button was clicked.
 pub fn show<'a>(
     context: &egui::Context,
     notices: impl Iterator<Item = &'a Notice>,
@@ -25,7 +25,10 @@ pub fn show<'a>(
                             NoticeKind::Info => ui.visuals().text_color(),
                             NoticeKind::Error => ui.visuals().error_fg_color,
                         };
-                        ui.colored_label(color, &notice.text);
+                        ui.scope(|ui| {
+                            ui.set_max_width(NOTICE_TEXT_WIDTH_PX);
+                            ui.add(Label::new(RichText::new(&notice.text).color(color)).wrap());
+                        });
                         if ui
                             .add(Button::new("🗙").frame(false))
                             .on_hover_text("Dismiss")

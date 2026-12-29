@@ -10,7 +10,7 @@ use crate::config::JOIN_QUIET_SECONDS;
 pub enum NoticeKind {
     /// Something happened as expected.
     Info,
-    /// Something failed or was lost.
+    /// Something failed.
     Error,
 }
 
@@ -66,21 +66,19 @@ impl Notices {
         notices
     }
 
-    /// Posts what changed since the last call: peers that connected or left, all of them lost, a
-    /// new problem, or a join that has found nobody for a while and reported no problem. A problem
-    /// that cleared goes away.
+    /// Posts what changed since the last call: peers that connected or left, a new problem, or a
+    /// join that has found nobody for a while and reported no problem. A problem that cleared goes
+    /// away, and a problem while a join is still looking takes the joining notice's place.
     pub fn observe(&mut self, peers: usize, problem: Option<&str>, now: f64) {
         if let Some(text) = peer_change(self.peers, peers) {
-            let kind = if peers == 0 {
-                NoticeKind::Error
-            } else {
-                NoticeKind::Info
-            };
-            self.post(Topic::Connection, kind, text);
+            self.post(Topic::Connection, NoticeKind::Info, text);
         }
         self.peers = peers;
-        if peers > 0 || problem.is_some() {
+        if peers > 0 {
             self.looking_since = None;
+        }
+        if problem.is_some() && self.looking_since.take().is_some() {
+            self.dismiss(Topic::Connection);
         }
         match problem {
             Some(problem) if self.problem.as_deref() != Some(problem) => {
@@ -137,7 +135,6 @@ fn peer_change(before: usize, after: usize) -> Option<String> {
     match (before, after) {
         _ if before == after => None,
         (0, _) => Some(format!("Connected: {}", peers(after))),
-        (_, 0) => Some("Connection lost: no peers connected".to_owned()),
         _ if after > before => Some(format!(
             "{} joined: {} connected",
             peers(after - before),
@@ -152,9 +149,9 @@ fn peer_change(before: usize, after: usize) -> Option<String> {
 }
 
 fn peers(count: usize) -> String {
-    if count == 1 {
-        "1 peer".to_owned()
-    } else {
-        format!("{count} peers")
+    match count {
+        0 => "no peers".to_owned(),
+        1 => "1 peer".to_owned(),
+        _ => format!("{count} peers"),
     }
 }
